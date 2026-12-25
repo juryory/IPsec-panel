@@ -53,6 +53,20 @@ class Linux {
       if (route[0]?.dev !== a.interface) throw Error('授权源回程未经过指定 tun 接口。');
     }
   }
+  async studioCheck(p, editing) {
+    if (readFileSync('/proc/sys/net/ipv4/ip_forward', 'utf8').trim() !== '1')
+      throw Error('未启用云端 IPv4 转发。');
+    const routes = await this.ip('route', 'show', 'table', 'all');
+    const conflict = routeConflicts(
+      { site: { local: [p.input.studio] }, input: p.input },
+      routes.filter((r) => !(editing && String(r.table) === '220' && r.dst === p.input.studio)),
+    );
+    if (conflict.length) throw Error('云端演播室路由冲突，请保留当前配置并核对。');
+    for (const ip of new Set(p.studio.rules.map((r) => r.from))) {
+      const route = await this.ip('route', 'get', ip);
+      if (route[0]?.dev !== p.access.interface) throw Error('演播室成员回程未经过 tun66。');
+    }
+  }
   async ipt(r, op) {
     const args = ['-w', '5', '-t', r.table, op, r.chain, ...(op === '-I' ? ['1'] : []), ...r.args];
     try {

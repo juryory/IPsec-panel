@@ -52,7 +52,9 @@ function matchPlan(p, state, deploy = true) {
     throw Error('内置 OpenVPN 未就绪或网段不一致。请选择 NAT 模式，保留旧家庭路由。');
   if (
     deploy &&
-    p.access.rules.some((r) => !state.members.some((m) => m.ip === r.from && !m.revoked))
+    (p.studio ? p.studio.rules : p.access.rules).some(
+      (r) => !state.members.some((m) => m.ip === r.from && !m.revoked),
+    )
   )
     throw Error('授权来源必须是内置 OpenVPN 已分配且有效的成员地址。');
 }

@@ -69,4 +69,16 @@ async function operation(g, body) {
   }
   return call({ op, revision, data });
 }
-module.exports = { commands, operation, verify };
+async function syncStudio(g, p) {
+  const call = g.ov || rpc;
+  const info = await call({ op: 'status' });
+  const { pool, office, studio } = p.input;
+  const grants = (p.studio?.rules || []).map((r) => [r.from, r.to]);
+  const result = await call({
+    op: 'studioRoutes',
+    revision: info.revision,
+    data: { pool, office, studio, grants },
+  });
+  if (!result?.synced) throw Error('OpenVPN 未确认成员路由，请检查独立容器版本。');
+}
+module.exports = { commands, operation, verify, syncStudio };

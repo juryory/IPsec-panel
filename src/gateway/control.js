@@ -19,7 +19,7 @@ class State {
       throw Error('网关状态文件权限异常。');
     const record = JSON.parse(fs.readFileSync(this.file, 'utf8'));
     if (!/^[a-f0-9]{64}$/.test(record.secret)) throw Error('密钥记录异常。');
-    const p = compile(record.input, record.access);
+    const p = compile(record.input, record.access, record.studio);
     settings(p, record.id);
     return record;
   }
@@ -76,7 +76,7 @@ class Gateway {
   active() {
     const record = this.store.read();
     if (!record) throw Error('未启用 Relay 网关。');
-    const p = compile(record.input, record.access);
+    const p = compile(record.input, record.access, record.studio);
     return { record, p, s: settings(p, record.id) };
   }
   async check(p, restore = false) {
@@ -145,6 +145,7 @@ class Gateway {
   }
   async restore() {
     if (!this.store.read()) return { state: 'idle' };
+    if (Object.hasOwn(this.store.read(), 'studioPending')) await require('./studio').recover(this);
     const { record, p, s } = this.active();
     if (record.phase !== 'ready') return this.down();
     const inventory = await this.inventory();

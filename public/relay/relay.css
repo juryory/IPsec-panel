@@ -1319,3 +1319,13 @@ dialog.big .canvas {
 .config .spread:has(.switch){flex-wrap:wrap}
 .config .switch{flex-wrap:wrap}
 .ov-steps{margin:12px 24px 18px;padding-left:16px;font-size:.9rem;line-height:1.9}
+
+.studio-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 32px}
+.studio-pair ~ .gw-actions {margin-top:14px}
+.studio-pair ~ p {font-size:.9rem;color:var(--muted);line-height:1.6}
+#studio-form {margin-top:18px;gap:14px}
+#studio-form h3,#studio-form p {margin:0}
+#studio-form .gw-rule label:first-child {flex-basis:100%}
+#studio-form .gw-rule label:nth-child(2) {flex-basis:154px}
+#studio-form .gw-rule input,#studio-form .gw-rule select {width:100%;min-width:0}
+#studio-error {color:var(--brand)}

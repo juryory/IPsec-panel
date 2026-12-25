@@ -1,5 +1,7 @@
 # IPsec Panel
 
+> **[Relay 3.3 · 227 独立开关与本地路径对照](docs/studio.md)**　已装 3.2 可从版本管理升级，227 远程访问默认关闭。
+
 > **[Relay 3.2 · 内置 OpenVPN 与双服务器并行迁移](docs/openvpn.md)**　已安装 3.1 可从版本管理升级，首次启用新服务需单独接入 TUN 容器。
 
 > **[Relay 3.1 · Docker Compose 部署和网页升级](docs/compose.md)**　默认 Compose 文件启动新版 Relay，支持独立 HTTPS 入口、宝塔代理与应用版本回退。

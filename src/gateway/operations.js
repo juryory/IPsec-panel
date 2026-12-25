@@ -12,6 +12,7 @@ const { now } = require('../util');
 
 const ov = require('../ov/client');
 const actions = [
+  'studio',
   'ovStatus',
   'ovAction',
   'inspect',
@@ -30,6 +31,7 @@ const actions = [
   'restart',
 ];
 const sensitive = [
+  'studio',
   'ovAction',
   'up',
   'psk',
@@ -87,7 +89,7 @@ async function sources() {
   return { files: available, interfaces: names.filter((v) => /^tun[0-9]{1,5}$/.test(v)) };
 }
 function publicConfig(record) {
-  const p = compile(record.input, record.access);
+  const p = compile(record.input, record.access, record.studio);
   const { child } = settings(p, record.id);
   const steps = p.steps.map(({ title, rows }) => ({
     title,
@@ -96,7 +98,14 @@ function publicConfig(record) {
       k === '策略名称' ? child : k === '预共享密钥' ? '请单独查看 PSK' : v,
     ]),
   }));
-  return { created: record.created, values: p.input, access: p.access, steps };
+  return {
+    created: record.created,
+    values: p.input,
+    access: p.access,
+    ...(p.studio ? { studio: p.studio } : {}),
+    ...(Object.hasOwn(record, 'studioPending') ? { studioPending: true } : {}),
+    steps,
+  };
 }
 function previous(g) {
   const prev = new State(g.store.dir, 'paused.json');
@@ -151,8 +160,24 @@ async function control(g, request, discover = sources) {
     return { last15min, health };
   }
   const applying = ['check', 'up'].includes(action);
-  requireKeys(request, applying ? ['action', 'target', 'values', 'access'] : ['action', 'target']);
+  requireKeys(
+    request,
+    action === 'studio'
+      ? ['action', 'target', 'studio']
+      : applying
+        ? ['action', 'target', 'values', 'access']
+        : ['action', 'target'],
+  );
   if (request.target !== target) throw Error('网关状态已变化，请刷新后重新确认。');
+  if (action === 'studio') return require('./studio').change(g, live, request.studio);
+  if (
+    live &&
+    Object.hasOwn(live, 'studioPending') &&
+    !['repair', 'restart', 'psk'].includes(action)
+  )
+    throw Error('请先点击恢复状态，完成 227 变更。');
+  if (live?.studio && ['down', 'rotate'].includes(action))
+    throw Error('请先独立关闭 227 并撤下 H3C 第二条保护流，再修改 211 网关。');
   if (action === 'restart') {
     await g.host.restart();
     return { state: 'queued' };

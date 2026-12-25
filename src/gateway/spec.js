@@ -1,6 +1,6 @@
 'use strict';
 // No panel database or privileged actions in the plan compiler.
-const { plan, defaults, profile } = require('../../public/relay/hybrid');
+const { plan, defaults, profile, guide } = require('../../public/relay/hybrid');
 const { parseCidr, isIPv4, cidrContainsIp, cidrOverlap } = require('../util');
 
 function exact(o, keys) {
@@ -14,7 +14,7 @@ function exact(o, keys) {
     throw Error('字段不完整或存在未知字段，请核对规划和访问清单。');
   }
 }
-function compile(input, access = null) {
+function compile(input, access = null, studio = null) {
   exact(input, Object.keys(defaults));
   const p = plan(input);
   if (p.blocks.length) throw Error(p.blocks.join(' '));
@@ -24,11 +24,27 @@ function compile(input, access = null) {
   } else {
     validateAccess(p, access);
   }
+  if (studio !== null) {
+    if (v.mode !== 'parallel') throw Error('演播室仅支持内置 OpenVPN 并行接入。');
+    exact(studio, ['wan2', 'router', 'rules']);
+    const range = parseCidr(v.studio);
+    const usable = (ip) =>
+      isIPv4(ip) &&
+      parseCidr(ip).network > range.network &&
+      parseCidr(ip).network < range.broadcast;
+    if (!usable(studio.wan2) || !usable(studio.router) || studio.wan2 === studio.router)
+      throw Error('WAN2 和爱快 LAN 必须是演播室网段内两个不同的可用地址。');
+    validateAccess(p, { ...access, rules: studio.rules }, true);
+    p.site.local.push(v.studio);
+    p.steps = guide(p.site);
+    return { ...p, access, studio };
+  }
   return { ...p, access };
 }
 
-function validateAccess(p, access) {
+function validateAccess(p, access, studio = false) {
   const v = p.input;
+  const dest = studio ? v.studio : v.office;
   if ((v.mode === 'parallel') !== require('../ov/model').managed(access))
     throw Error('并行模式仅允许内置 OpenVPN 接口。');
   exact(access, ['interface', 'statusFile', 'rules']);
@@ -52,7 +68,7 @@ function validateAccess(p, access) {
       parseCidr(s).network < parseCidr(n).broadcast;
     if (
       !p.site.remote.some((n) => host(r.from, n)) ||
-      !(host(r.to, v.office) || (v.mode === 'parallel' && r.to === v.office)) ||
+      !(host(r.to, dest) || (v.mode === 'parallel' && r.to === dest)) ||
       r.to === v.legacyHost ||
       !(r.protocol === 'all' && v.mode === 'parallel'
         ? r.port === null
@@ -63,7 +79,11 @@ function validateAccess(p, access) {
             r.port >= 1 &&
             r.port <= 65535)
     )
-      throw Error('授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。');
+      throw Error(
+        studio
+          ? '请选有效成员，目标须为演播室设备或完整演播室网段，TCP/UDP 限单端口。'
+          : '授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。',
+      );
   }
   if (
     new Set(access.rules.map((r) => [r.from, r.to, r.protocol, r.port].join('/'))).size !==
@@ -124,6 +144,15 @@ function routeConflicts(p, routes, owned = false) {
 // Ordered from highest to lowest priority within each built-in chain. Install in reverse.
 // An ACCEPT for private traffic always requires an IPsec policy. No default-route edits.
 function rules(p, id) {
+  return [...segmentRules(p, id), ...studioRules(p, id)];
+}
+// Independent comments and disjoint destinations make live changes reversible.
+// Never touch office rules or the permanent tun66 deny rules during studio edits.
+function studioRules(p, id) {
+  if (!p.studio) return [];
+  return segmentRules(p, id + '-227', true);
+}
+function segmentRules(p, id, studio = false) {
   const list = [];
   const add = (chain, match, action = 'ACCEPT', table = 'filter') =>
     list.push({
@@ -133,7 +162,7 @@ function rules(p, id) {
     });
   const incoming = '-m policy --dir in --pol ipsec --mode tunnel';
   const outgoing = '-m policy --dir out --pol ipsec --mode tunnel';
-  const office = p.site.local[0];
+  const office = p.site.local[studio ? 1 : 0];
 
   if (p.input.mode === 'pilot') {
     const probe = p.site.remote[0];
@@ -147,11 +176,11 @@ function rules(p, id) {
     add('FORWARD', toTest, 'DROP');
   } else {
     const tun = p.access.interface;
-    if (p.input.mode === 'parallel' && p.input.legacyHost) {
+    if (!studio && p.input.mode === 'parallel' && p.input.legacyHost) {
       add('FORWARD', '-i ' + tun + ' -d ' + p.input.legacyHost, 'DROP');
       add('FORWARD', '-o ' + tun + ' -s ' + p.input.legacyHost, 'DROP');
     }
-    for (const a of p.access.rules) {
+    for (const a of (studio ? p.studio : p.access).rules) {
       const ports =
         a.protocol === 'all'
           ? ''
@@ -198,7 +227,7 @@ function rules(p, id) {
         'nat',
       );
   }
-  add('INPUT', '-p udp -m multiport --dports 500,4500');
+  if (!studio) add('INPUT', '-p udp -m multiport --dports 500,4500');
   return list;
 }
-module.exports = { validateAccess, compile, settings, routeConflicts, rules };
+module.exports = { validateAccess, compile, settings, routeConflicts, rules, studioRules };

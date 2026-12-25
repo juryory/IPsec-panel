@@ -228,7 +228,11 @@ async function importPlan(file) {
     values = { ...parsed.input, owner: 'legacy', acl: false, isolation: false };
     tab = 0;
     render();
-    toast('已导入，切换前需重新确认现网条件。');
+    toast(
+      raw.studio
+        ? '已导入 211 草案。227 授权仅作备份，请在网关管理单独确认。'
+        : '已导入，切换前需重新确认现网条件。',
+    );
   } catch (e) {
     toast(e instanceof SyntaxError ? '规划 JSON 格式错误' : e.message);
   }

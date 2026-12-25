@@ -172,6 +172,7 @@ class Service {
     if (op === 'status') return this.inspect();
     if (!Number.isInteger(revision) || revision !== state.revision)
       throw Error('配置已变化，请刷新。');
+    if (op === 'studioRoutes') return require('./studio').syncClients(base, state, data);
     if (op === 'configure') {
       if (state.enabled || this.child) throw Error('请先停用新 OpenVPN。');
       const c = checkConfig(data);

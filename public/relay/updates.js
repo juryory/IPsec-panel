@@ -120,7 +120,7 @@ const UpdateUI = (() => {
         h(version(state.active)) +
         ' 切换至 ' +
         h(version(target)) +
-        '。请先保存编辑中的草案，暂时不要变更网关配置。</p>' +
+        '。请先保存编辑中的草案，暂时不要变更网关配置。内置 OpenVPN 客户端可能短暂重连，请避开直播。</p>' +
         '<form class="fields" id="version-form"><label>管理员密码<input required type="password" maxlength="1024" autocomplete="current-password"></label><div role="alert"></div><button type="submit" class="btn primary">确认' +
         verb +
         '</button></form>',

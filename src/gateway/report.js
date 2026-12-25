@@ -18,7 +18,7 @@ async function report(gateway) {
     const counts = diagnose(p, record.id, sas);
     report.health = {
       state: record.phase,
-      site: { name: s.child, count: p.site.remote.length },
+      site: { name: s.child, count: p.site.remote.length * p.site.local.length },
       mode: p.input.mode,
       loaded: live.conns.includes(s.name) && live.keys.includes(s.key),
       network: await gateway.host.verify(p, record.id),

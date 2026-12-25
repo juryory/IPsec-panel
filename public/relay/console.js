@@ -370,6 +370,18 @@ function gatewayCard(g) {
         ['连接与密钥', g.loaded ? '已加载' : '未完整加载'],
         ['防火墙与地址', g.network ? '已核对' : '异常'],
         ['双向加密计数', g.bidirectional ? '双向有流量' : '未确认'],
+        ...(g.mode === 'parallel'
+          ? [
+              [
+                '227 演播室',
+                g.coverage?.[1]
+                  ? g.coverage[1].installed
+                    ? '保护流已协商'
+                    : '等待协商'
+                  : '远程访问关闭',
+              ],
+            ]
+          : []),
         ['状态', g.hint],
       ]) +
       '</div>',

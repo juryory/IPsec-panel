@@ -122,7 +122,7 @@
     const paths = [
       ['导播机 → LinkPi',v.studio,'WAN2 直连 · 保持本地 SRT'],
       ['家庭与成员 → 办公网',v.office,pilot?'原爱快 OpenVPN 保持不变':'OpenVPN → 云端转发 → WAN1 IPsec'],
-      ['家庭与成员 → 演播室',v.studio,'爱快独立 OpenVPN · 单独验收'],
+      ['家庭与成员 → 演播室',v.studio,'默认关闭 · 并行部署后可在网关管理单独授权'],
       ['家庭源地址',v.homeMode==='routed'?v.home:v.pool,v.homeMode==='routed'?'保留家庭网段':'由家庭网关转换为隧道地址']
     ];
     if (pilot) paths.push(['独立探测',site.remote[0],site.local[0]+' ↔ 云端 · WAN1']);

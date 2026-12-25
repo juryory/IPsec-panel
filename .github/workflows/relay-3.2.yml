@@ -1,4 +1,4 @@
-name: Verify and publish Relay 3.2
+name: Verify and publish Relay 3.3
 on:
   push:
     branches: [refactor/hybrid-vpn-console]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   integration:
-    if: github.repository == 'juryory/IPsec-panel' && (github.event.head_commit.message == 'Release Relay 3.2.0' || startsWith(github.event.head_commit.message, 'Verify Relay 3.2'))
+    if: github.repository == 'juryory/IPsec-panel' && (github.event.head_commit.message == 'Release Relay 3.3.0' || startsWith(github.event.head_commit.message, 'Verify Relay 3.3'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -27,7 +27,7 @@ jobs:
           path: relay-app.json.gz
           if-no-files-found: error
   release:
-    if: github.event.head_commit.message == 'Release Relay 3.2.0'
+    if: github.event.head_commit.message == 'Release Relay 3.3.0'
     needs: integration
     runs-on: ubuntu-24.04
     permissions:
@@ -39,4 +39,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create relay-v3.2.0 relay-app.json.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay 3.2.0 · OpenVPN 与并行接入" --notes "适用于 3.1 应用升级。首次使用独立 OpenVPN 容器请在升级后的 OpenVPN 服务页复制独立 Compose，在宝塔部署一次。升级本身不会切换路由。"
+          gh release create relay-v3.3.0 relay-app.json.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay 3.3.0 · 227 演播室独立授权与路径对照" --notes "从 3.2 在版本管理一键升级。227 默认关闭，保留 211 授权、证书和 PSK。内置 OpenVPN 可能短暂重连，请避开直播。升级后在网关管理按需配置 227，H3C 与爱快需现场核对。"

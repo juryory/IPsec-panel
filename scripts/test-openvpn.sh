@@ -44,6 +44,7 @@ rpc() {
 rpc configure 0 '{"endpoint":"ov.lab","port":1194,"office":"10.0.0.0/23","pool":"10.66.0.0/24","oldPool":"10.16.0.0/24","studio":"192.168.9.0/24","dns":""}'
 rpc start 1
 member=$(rpc add 2 '{"name":"OfficeTest","ip":"10.66.0.8"}')
+rpc studioRoutes 3 '{"office":"10.0.0.0/23","pool":"10.66.0.0/24","studio":"192.168.9.0/24","grants":[["10.66.0.8","192.168.9.1"]]}'
 rpc profile 3 "{\"id\":\"$member\"}" | docker exec -i "$client" sh -c 'umask 077; cat > /tmp/client.conf'
 docker exec -d "$client" openvpn --config /tmp/client.conf --log /tmp/client.log
 for i in {1..22}; do
@@ -56,6 +57,10 @@ if [[ $(rpc status 0) != online ]]; then
 fi
 docker exec "$client" ip -4 addr show dev tun0 | grep 10.66.0.8
 docker exec "$client" ip -4 route get 10.0.0.11 | grep tun0
+docker exec "$client" ip -4 route get 192.168.9.1 | grep tun0
+if docker exec "$client" ip -4 route get 192.168.9.2 | grep tun0; then exit 1; fi
+rpc studioRoutes 3 '{"office":"10.0.0.0/23","pool":"10.66.0.0/24","studio":"192.168.9.0/24","grants":[]}'
+if docker exec "$server" grep -q push\ \"route "/vpn/identity/ccd/$member"; then exit 1; fi
 docker exec "$client" ping -c 3 -W 2 10.66.0.1
 # A connected device cannot access the server's other addresses through the tunnel.
 docker exec "$server" ip addr add 10.0.0.11/32 dev lo

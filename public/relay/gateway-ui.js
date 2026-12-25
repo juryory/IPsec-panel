@@ -17,6 +17,7 @@ const GatewayUI = (() => {
   const note = (msg) => '<div class="notice">' + h(msg) + '</div>';
   const error = (msg) => '<div role="alert" class="notice warn">' + h(msg) + '</div>';
   const labels = {
+    studio: '调整 227 远程访问',
     restart: '重启网关服务',
     up: '部署网关',
     down: '停用并保留配置',
@@ -38,7 +39,9 @@ const GatewayUI = (() => {
     rekey: '发起子隧道换钥，不改变 PSK。完成后请对比子隧道编号并再次验证流量。',
     rotate: '将中断当前隧道并生成新 PSK。请确保能通过其他路径登录 H3C。成功后需在 H3C 同步新密钥。',
   };
-  const ruleRow = (r, i) => {
+  const ruleRow = (r, i, studioMembers = null) => {
+    const parallel = studioMembers !== null || values.mode === 'parallel';
+    const members = studioMembers || options.members || [];
     const text = (key, label, value, type = 'text') =>
       '<label>' +
       label +
@@ -53,11 +56,11 @@ const GatewayUI = (() => {
       '" autocomplete="off"></label>';
     return (
       '<div class="gw-rule">' +
-      (values.mode === 'parallel'
+      (parallel
         ? '<label>成员<select data-n="' +
           i +
           '" data-k="from"><option value="">请选择成员</option>' +
-          [...new Set([...(options.members || []).map((m) => m.ip), r.from].filter(Boolean))]
+          [...new Set([...members.map((m) => m.ip), r.from].filter(Boolean))]
             .map(
               (ip) =>
                 '<option value="' +
@@ -65,7 +68,7 @@ const GatewayUI = (() => {
                 '" ' +
                 (ip === r.from ? 'selected' : '') +
                 '>' +
-                h(options.members?.find((m) => m.ip === ip)?.name || '待核实') +
+                h(members.find((m) => m.ip === ip)?.name || '待核实') +
                 ' · ' +
                 h(ip) +
                 '</option>',
@@ -73,11 +76,15 @@ const GatewayUI = (() => {
             .join('') +
           '</select></label>'
         : text('from', '来源 IP', r.from)) +
-      text('to', values.mode === 'parallel' ? '设备 IP 或办公网段' : '办公设备 IP', r.to) +
+      text(
+        'to',
+        studioMembers ? '设备 IP 或演播室网段' : parallel ? '设备 IP 或办公网段' : '办公设备 IP',
+        r.to,
+      ) +
       '<label>协议<select data-n="' +
       i +
       '" data-k="protocol">' +
-      (values.mode === 'parallel' ? ['tcp', 'udp', 'icmp', 'all'] : ['tcp', 'udp', 'icmp'])
+      (parallel ? ['tcp', 'udp', 'icmp', 'all'] : ['tcp', 'udp', 'icmp'])
         .map(
           (v) =>
             '<option value="' +
@@ -253,6 +260,221 @@ const GatewayUI = (() => {
         : '')
     );
   }
+  function coverageText(segment) {
+    if (!segment?.installed) return '等待保护流';
+    if (segment.shared) return '已协商 · 共用计数，需实测';
+    return segment.traffic ? '已协商 · 有双向流量' : '已协商 · 待验证回包';
+  }
+
+  async function compareStudio(data) {
+    const read = async () => {
+      const { target, health: g } = await send('inspect');
+      if (target !== data.target || !g.loaded || !g.network || !g.children?.length)
+        throw Error('网关状态已变或未建立保护流，请刷新后重测。');
+      const children = [...g.children].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      return { at: Date.now(), children };
+    };
+    draw('本地路径对照', note('正在读取云端子隧道…'));
+    const mount = drawers.querySelector('.drawbody');
+    const before = await read();
+    if (!drawers.open || mount !== drawers.querySelector('.drawbody')) return;
+    const router = data.active.studio?.router || '227 爱快的 LAN 地址';
+    mount.innerHTML =
+      note('只读取 IPsec 计数，不发起测速。测试期间请暂停其他远程大流量。') +
+      '<h3>1 · 已记录基线 ' +
+      stamp(before.at) +
+      '</h3>' +
+      table(
+        ['子隧道', '接收', '发送'],
+        before.children.map((c) => [h(c.id), bytes(c.rx), bytes(c.tx)]),
+      ) +
+      '<h3>2 · 在 211 电脑测试</h3><p>断开测试电脑上的 VPN，在 ' +
+      h(router) +
+      ' 临时启用局域网吞吐测试服务端。用兼容的 iPerf3 客户端反向限速测试 10 秒，同时观察 H3C WAN2 接收流量。测试后关闭服务端。</p>' +
+      '<p>若使用默认端口，可将下方的地址替换为实际爱快 LAN 地址。不要对公网开放测速端口。</p>' +
+      '<code>iperf3 -c ' +
+      h(data.active.studio?.router || '爱快LAN地址') +
+      ' -p 5201 -R -b 20M -t 10</code>' +
+      '<h3>3 · 比对增量</h3><p>20 Mbps 持续 10 秒约传输 25 MB。WAN2 接收量与实测值接近、云端增量很小，支持本地直连判断。若云端同量级增长，先排查其他成员流量。本次不能替代 LinkPi 实测。</p>' +
+      '<button class="btn primary" id="studio-finish">读取结束计数</button><div id="studio-delta" aria-live="polite"></div>';
+    const finish = $('studio-finish'),
+      result = $('studio-delta');
+    finish.onclick = async () => {
+      finish.disabled = true;
+      try {
+        const after = await read();
+        if (
+          before.children.length !== after.children.length ||
+          before.children.some((c, i) => {
+            const a = after.children[i];
+            return c.id !== a.id || c.rx > a.rx || c.tx > a.tx;
+          })
+        )
+          throw Error('子隧道已换钥或计数重置，请关闭后重新开始。');
+        result.innerHTML =
+          '<p>采样间隔 ' +
+          Math.round((after.at - before.at) / 1000) +
+          ' 秒，包含其他成员的 VPN 流量。</p>' +
+          table(
+            ['子隧道', '接收增量', '发送增量'],
+            after.children.map((c, i) => [
+              h(c.id),
+              bytes(c.rx - before.children[i].rx),
+              bytes(c.tx - before.children[i].tx),
+            ]),
+          );
+      } catch (e) {
+        result.innerHTML = error(e.message);
+      }
+    };
+  }
+  function studioPanel(c, g) {
+    if (c.values.mode !== 'parallel') return '';
+    const { studio: s, values: v } = c;
+    const status = c.studioPending ? '待恢复' : s ? '已开启' : '已关闭';
+    return panel(
+      '227 演播室 · 远程访问',
+      (c.studioPending ? error('上次变更尚未完成，请先点击「恢复状态」。') : '') +
+        '<div class="studio-pair">' +
+        kv([
+          ['211 办公网', coverageText(g.coverage?.[0])],
+          [v.studio + ' · WAN2', s ? coverageText(g.coverage?.[1]) : '仅本地直连'],
+        ]) +
+        '</div>' +
+        (s
+          ? table(
+              ['授权成员 IP', '演播室目标', '服务'],
+              s.rules.map((r) => [
+                h(r.from),
+                h(r.to),
+                h(r.protocol.toUpperCase() + (r.port ? ' / ' + r.port : '')),
+              ]),
+            )
+          : '<p>默认关闭。沿用 211 的 WAN1 隧道，单独授权远程成员。不会向其他成员推送演播室路由。</p>') +
+        (c.studioPending
+          ? ''
+          : strip(
+              op('studio-compare', '本地路径对照', 'activity') +
+                op('studio-config', s ? '编辑授权' : '配置并开启 227', 'plan', true) +
+                (s
+                  ? op('studio-guide', 'H3C 与爱快指南', 'copy') + op('studio-off', '关闭 227')
+                  : ''),
+            )),
+      badge(!!s && !c.studioPending, status, status),
+    );
+  }
+  function studioGuide(v, s) {
+    const dotted = (cidr) => {
+      const [address, bits] = cidr.split('/');
+      const mask = [0, 8, 16, 24].map((i) => 256 - 2 ** (8 - Math.max(0, Math.min(8, bits - i))));
+      return address + '/' + mask.join('.');
+    };
+    return (
+      '<h3>1 · H3C 只在原 WAN1 策略中追加一条 IP 保护流</h3>' +
+      kv([
+        ['保留 211', v.office + ' → ' + v.pool],
+        ['新增本端', dotted(v.studio)],
+        ['新增对端', dotted(v.pool)],
+      ]) +
+      '<p>保留 PSK 和 WAN2 直连。H3C 保存策略可能重新协商，请避开直播并从本地操作。</p>' +
+      '<h3>2 · 227 爱快回程</h3>' +
+      kv([
+        ['爱快 LAN', s.router],
+        ['目的网段', v.pool],
+        ['下一跳 · H3C WAN2', s.wan2],
+      ]) +
+      '<p>保留成员源地址且缺少回程时，才在爱快经相应 LAN 添加上面这条静态路由。若已转换为 WAN2 地址，无需重复添加。不改默认路由。</p>' +
+      '<h3>3 · 验收与撤回</h3><p>仅让已授权的外网成员重连 VPN。验证目标端口、未授权访问被拒绝、211 设备和本地 SRT 收流。关闭时先在面板关闭 227，再移除新增保护流及本次新增的回程。</p>'
+    );
+  }
+  async function studioDialog(data) {
+    const v = data.active.values;
+    const s = structuredClone(data.active.studio || { wan2: '', router: '', rules: [] });
+    draw('227 演播室', note('正在读取有效成员…'));
+    const mount = drawers.querySelector('.drawbody');
+    const ov = await send('ovStatus');
+    if (!drawers.open || mount !== drawers.querySelector('.drawbody')) return;
+    if (!ov.running || ov.config?.studio !== v.studio)
+      throw Error('请核对内置 OpenVPN 和演播室网段。');
+    const members = ov.members.filter((m) => !m.revoked);
+    const add = () => s.rules.push({ from: '', to: '', protocol: 'tcp', port: 443 });
+    if (!s.rules.length) add();
+    draw(
+      '227 演播室 · 单独授权',
+      note(
+        '保留 211 和 PSK。仅为所选成员在下次连接时推送路由。先试一台管理设备，不建议给导播机推送 227 路由。',
+      ) +
+        '<form id="studio-form" class="fields">' +
+        '<h3>WAN2 直连 · ' +
+        h(v.studio) +
+        '</h3>' +
+        field('wan2', 'H3C WAN2 实际 IPv4', s.wan2) +
+        field('router', '227 爱快 LAN 地址', s.router) +
+        '<p>确认 WAN2 已固定或保留租约。这里的地址只用于校验与生成指南，不会修改路由器。</p>' +
+        '<h3>成员与服务</h3><p>目标填写单台设备 IP 或完整网段 ' +
+        h(v.studio) +
+        '。ALL 允许所有端口。办公网授权不会自动继承到这里。</p>' +
+        '<div id="studio-rules"></div><button type="button" id="studio-add" class="btn">增加授权</button>' +
+        '<label class="tick"><input type="checkbox" required>已核对设备地址、客户端网段冲突与回程方案，当前不在直播中</label>' +
+        '<div role="alert" id="studio-error"></div><button class="btn primary" type="submit">预览变更</button></form>',
+    );
+    const form = $('studio-form'),
+      root = $('studio-rules');
+    const render = () => {
+      root.innerHTML = s.rules.map((r, i) => ruleRow(r, i, members)).join('');
+      root.querySelectorAll('button').forEach((b, i) => {
+        b.type = 'button';
+        b.removeAttribute('data-do');
+        b.onclick = () => {
+          s.rules.splice(i, 1);
+          render();
+        };
+      });
+      $('studio-add').disabled = s.rules.length >= 64;
+    };
+    render();
+    $('studio-add').onclick = () => {
+      add();
+      render();
+    };
+    root.oninput = (e) => {
+      const { n, k } = e.target.dataset;
+      if (!k) return;
+      const r = s.rules[n];
+      r[k] = k === 'port' ? Number(e.target.value) : e.target.value.trim();
+      if (k === 'protocol') {
+        r.port = ['tcp', 'udp'].includes(r.protocol) ? 443 : null;
+        render();
+      }
+    };
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      s.wan2 = form.elements.wan2.value.trim();
+      s.router = form.elements.router.value.trim();
+      if (
+        !s.rules.length ||
+        !s.wan2 ||
+        !s.router ||
+        s.rules.some((r) => !r.to || !members.some((m) => m.ip === r.from))
+      )
+        return ($('studio-error').textContent = '请填写两个地址并选择有效成员和目标。');
+      requestProof(
+        'studio',
+        note('申请开启 227。不会自动调整 H3C 与爱快。') +
+          table(
+            ['成员 IP', '目标', '服务'],
+            s.rules.map((r) => [
+              h(r.from),
+              h(r.to),
+              h(r.protocol.toUpperCase() + (r.port ? ' / ' + r.port : '')),
+            ]),
+          ) +
+          studioGuide(v, s),
+        { target: data.target, studio: s },
+      );
+    };
+  }
+
   function body(data) {
     const { active, paused, health: g } = data;
     const c = active || paused;
@@ -327,6 +549,7 @@ const GatewayUI = (() => {
       header +
       view +
       '</div>' +
+      (active ? studioPanel(c, g) : '') +
       (g.children?.length
         ? box(
             '子隧道',
@@ -417,7 +640,13 @@ const GatewayUI = (() => {
                     ? '授权已更新，H3C 原有参数和 PSK 继续有效。'
                     : '已加载配置，请按 H3C 填写指南设置设备。'
                   : labels[action] + '完成。';
-        toast(message);
+        if (action === 'studio' && result.enabled && info?.active)
+          draw('227 已配置 · 设备操作指南', studioGuide(info.active.values, sendBody.studio));
+        toast(
+          action === 'studio' && !result.enabled
+            ? '227 云端权限已关闭。请让相关成员重连。'
+            : message,
+        );
         if (view === 'gateway') await fetchStatus();
         else location.hash = 'gateway';
       } catch (err) {
@@ -509,8 +738,34 @@ const GatewayUI = (() => {
     }
     if (!info) return;
     const config = info.active || info.paused;
+    if (id === 'studio-compare' && info.active) {
+      try {
+        await compareStudio(info);
+      } catch (e) {
+        draw('本地路径对照', error(e.message));
+      }
+      return;
+    }
+    if (id === 'studio-config' && info.active) {
+      try {
+        await studioDialog(info);
+      } catch (e) {
+        draw('227 演播室', error(e.message));
+      }
+      return;
+    }
+    if (id === 'studio-guide' && config?.studio)
+      return draw('227 · 设备配置指南', studioGuide(config.values, config.studio));
+    if (id === 'studio-off' && config?.studio)
+      return requestProof(
+        'studio',
+        note(
+          '仅撤销 227 的全部授权和路由推送。211 规则和 PSK 保留。请让相关成员重连，并在维护窗口移除 H3C 的第二条保护流和本次新增的爱快回程。',
+        ),
+        { target: info.target, studio: null },
+      );
     if (id === 'backup' && config) {
-      backup(config.values, config.access);
+      backup(config.values, config.access, config.studio);
       return;
     }
     if (id === 'edit' && config) {
@@ -568,11 +823,20 @@ const GatewayUI = (() => {
       working = false;
     }
   }
-  function backup(input, access) {
+  function backup(input, access, studio) {
     const v = { ...input, owner: 'legacy', isolation: false, acl: false };
     save(
       'relay-plan.json',
-      JSON.stringify({ format: 'relay-web-v1', values: v, access: access || null }, null, 2),
+      JSON.stringify(
+        {
+          format: 'relay-web-v1',
+          values: v,
+          access: access || null,
+          ...(studio ? { studio } : {}),
+        },
+        null,
+        2,
+      ),
     );
     toast('已导出不含密码和 PSK 的配置，请私下保管。');
   }
