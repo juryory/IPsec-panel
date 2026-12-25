@@ -1196,3 +1196,115 @@ dialog.big .canvas {
     border-left: 0;
   }
 }
+
+.gw-start,
+.gw-actions,
+.gw-rule {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.gw-start {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--brand);
+  border-radius: 12px;
+  justify-content: space-between;
+  padding: 20px 22px;
+  margin-bottom: 16px;
+}
+.gw-start small,
+#gw-acl small {
+  color: var(--muted);
+}
+.gw-grid {
+  margin-bottom: 18px;
+}
+.gw-grid .pad {
+  padding-top: 8px;
+}
+.gw-grid p,
+#gw-acl p,
+.drawbody p {
+  font-size: 0.9rem;
+  color: #615d64;
+  line-height: 1.7;
+  margin: 7px 0 14px;
+}
+.gw-grid .gw-actions,
+.drawbody .gw-actions,
+#gw-acl .gw-actions {
+  margin-top: 16px;
+}
+#gw-acl {
+  margin-top: 22px;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+}
+#gw-acl h3 {
+  margin: 0;
+}
+#gw-acl .grid {
+  margin-bottom: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+#gw-acl select,
+#gw-acl input {
+  width: 100%;
+  min-width: 0;
+}
+.gw-rule {
+  align-items: flex-end;
+  gap: 9px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f7f7f9;
+}
+.gw-rule label {
+  min-width: 92px;
+  flex: 1 0 30%;
+}
+.gw-rule label:nth-child(n + 3) {
+  flex: 1 0 78px;
+}
+#visible-key {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: all;
+  font-size: 1rem;
+}
+#gw-confirm {
+  margin-top: 22px;
+}
+#proof-error {
+  color: var(--brand);
+  font-size: 0.9rem;
+  margin-top: 8px;
+}
+#gw-detail .panelhead {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#gw-detail .panel {
+  overflow: hidden;
+}
+#gw-detail .pad .tablebox {
+  margin: 10px 0;
+}
+@media (max-width: 740px) {
+  .gw-grid .pad,
+  .gw-start {
+    padding: 15px;
+  }
+  .gw-actions .btn {
+    min-height: 40px;
+  }
+  .gw-start .gw-actions {
+    width: 100%;
+  }
+  .gw-start .gw-actions a {
+    flex: 1;
+  }
+}

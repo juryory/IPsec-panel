@@ -22,45 +22,50 @@ function compile(input, access = null) {
   if (v.mode === 'pilot') {
     if (access !== null) throw Error('隔离测试不能启用转发清单。');
   } else {
-    exact(access, ['interface', 'statusFile', 'rules']);
-    if (
-      typeof access.interface !== 'string' ||
-      !/^tun[0-9]{1,5}$/.test(access.interface) ||
-      typeof access.statusFile !== 'string' ||
-      !/^\/[a-zA-Z0-9_./-]+$/.test(access.statusFile) ||
-      !Array.isArray(access.rules) ||
-      access.rules.length < 1 ||
-      access.rules.length > 64
-    )
-      throw Error('正式接入需要 tun 接口、OpenVPN 状态文件和 1 至 64 条授权。');
-    for (const r of access.rules) {
-      exact(r, ['from', 'to', 'protocol', 'port']);
-      const host = (s, n) =>
-        typeof s === 'string' &&
-        isIPv4(s) &&
-        cidrContainsIp(n, s) &&
-        parseCidr(s).network > parseCidr(n).network &&
-        parseCidr(s).network < parseCidr(n).broadcast;
-      if (
-        !p.site.remote.some((n) => host(r.from, n)) ||
-        !host(r.to, v.office) ||
-        r.to === v.legacyHost ||
-        !(r.protocol === 'icmp'
-          ? r.port === null
-          : ['tcp', 'udp'].includes(r.protocol) &&
-            Number.isInteger(r.port) &&
-            r.port >= 1 &&
-            r.port <= 65535)
-      )
-        throw Error('授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。');
-    }
-    if (
-      new Set(access.rules.map((r) => [r.from, r.to, r.protocol, r.port].join('/'))).size !==
-      access.rules.length
-    )
-      throw Error('授权重复。');
+    validateAccess(p, access);
   }
   return { ...p, access };
+}
+
+function validateAccess(p, access) {
+  const v = p.input;
+  exact(access, ['interface', 'statusFile', 'rules']);
+  if (
+    typeof access.interface !== 'string' ||
+    !/^tun[0-9]{1,5}$/.test(access.interface) ||
+    typeof access.statusFile !== 'string' ||
+    !/^\/[a-zA-Z0-9_./-]+$/.test(access.statusFile) ||
+    !Array.isArray(access.rules) ||
+    access.rules.length < 1 ||
+    access.rules.length > 64
+  )
+    throw Error('正式接入需要 tun 接口、OpenVPN 状态文件和 1 至 64 条授权。');
+  for (const r of access.rules) {
+    exact(r, ['from', 'to', 'protocol', 'port']);
+    const host = (s, n) =>
+      typeof s === 'string' &&
+      isIPv4(s) &&
+      cidrContainsIp(n, s) &&
+      parseCidr(s).network > parseCidr(n).network &&
+      parseCidr(s).network < parseCidr(n).broadcast;
+    if (
+      !p.site.remote.some((n) => host(r.from, n)) ||
+      !host(r.to, v.office) ||
+      r.to === v.legacyHost ||
+      !(r.protocol === 'icmp'
+        ? r.port === null
+        : ['tcp', 'udp'].includes(r.protocol) &&
+          Number.isInteger(r.port) &&
+          r.port >= 1 &&
+          r.port <= 65535)
+    )
+      throw Error('授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。');
+  }
+  if (
+    new Set(access.rules.map((r) => [r.from, r.to, r.protocol, r.port].join('/'))).size !==
+    access.rules.length
+  )
+    throw Error('授权重复。');
 }
 
 function settings(p, id) {
@@ -166,4 +171,4 @@ function rules(p, id) {
   add('INPUT', '-p udp -m multiport --dports 500,4500');
   return list;
 }
-module.exports = { compile, settings, routeConflicts, rules };
+module.exports = { validateAccess, compile, settings, routeConflicts, rules };

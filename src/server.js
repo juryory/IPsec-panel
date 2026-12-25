@@ -14,10 +14,16 @@ const { run } = require('./util');
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', config.trustProxy ? 'loopback, linklocal, uniquelocal' : false);
+app.set('trust proxy', config.trustProxy ? (config.observe ? 'loopback' : 'loopback, linklocal, uniquelocal') : false);
 
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  if(config.relayOrigin){
+    if (!req.secure || 'https://' + req.get('host') !== config.relayOrigin ||
+      (req.headers.origin && req.headers.origin !== config.relayOrigin))
+      return res.status(403).json({error:'请使用安装时配置的 HTTPS 地址访问。'});
+    res.set('Strict-Transport-Security','max-age=2592000');
+  }
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');

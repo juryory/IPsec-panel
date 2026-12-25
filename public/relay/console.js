@@ -2,6 +2,7 @@
 // Authenticated entry point. Never loads demo.js or the simulated inventory.
 const pages = {
   overview: '网络概览',
+  gateway: '网关管理',
   sites: '站点与会话',
   users: '远程成员',
   plan: '接入配置',
@@ -49,6 +50,7 @@ async function request(path, method = 'GET', body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401) {
+    GatewayUI.reset();
     loaded = false;
     snapshot = null;
     values = { ...HybridVPN.defaults };
@@ -58,7 +60,10 @@ async function request(path, method = 'GET', body) {
     throw Error('请返回管理面板登录后重新打开。');
   }
   const result = await res.json();
-  if (!res.ok) throw Error(res.status < 500 ? result.error : '服务器读取失败，请查看服务日志。');
+  if (!res.ok)
+    throw Error(
+      res.status < 500 || res.status === 503 ? result.error : '服务器读取失败，请查看服务日志。',
+    );
   return result;
 }
 function homeAction() {
@@ -66,16 +71,30 @@ function homeAction() {
     ? button('logout', '退出登录', 'users', 'plain')
     : back;
 }
+function allowedPage(k) {
+  return (
+    Object.hasOwn(pages, k) &&
+    (k !== 'plan' || snapshot.role === 'admin') &&
+    (k !== 'gateway' || snapshot.managed)
+  );
+}
 function menuLive() {
   $('rail').innerHTML =
     '<div class="brand">' +
     logo +
     'Relay</div><div class="navgroup">工作空间</div>' +
     Object.entries(pages)
-      .filter(([k]) => snapshot.role === 'admin' || k !== 'plan')
+      .filter(([k]) => allowedPage(k))
       .map(
         ([k, v]) =>
-          '<a class="' + (view === k ? 'active' : '') + '" href="#' + k + '">' + icon(k) + v + '</a>',
+          '<a class="' +
+          (view === k ? 'active' : '') +
+          '" href="#' +
+          k +
+          '">' +
+          icon(k === 'gateway' ? 'server' : k) +
+          v +
+          '</a>',
       )
       .join('') +
     '<div class="grow"></div><div class="user">' +
@@ -91,7 +110,13 @@ function menuLive() {
     '<b>' +
     pages[view] +
     '</b></div><div class="row"><span class="demo">' +
-    (snapshot.mock ? '开发模拟模式' : snapshot.observe ? '独立观察模式' : '面板采集 · 只读') +
+    (snapshot.mock
+      ? '开发模拟模式'
+      : snapshot.managed
+        ? '网关管理已启用'
+        : snapshot.observe
+          ? '只读监控'
+          : '面板采集 · 只读') +
     '</span>' +
     (snapshot.role === 'admin' ? ib('accounts', '账号管理', 'users') : '<small>只读</small>') +
     ib('reload', '刷新状态', 'refresh') +
@@ -123,7 +148,13 @@ function sessions(o) {
   return box(
     'OpenVPN 当前会话',
     o.state !== 'ready'
-      ? empty('状态文件 ' + sources[o.state] + '。服务端可配置 OPENVPN_STATUS_FILE 读取 v2 或 v3 快照。')
+      ? empty(
+          '状态文件 ' +
+            sources[o.state] +
+            (snapshot.managed
+              ? '。正式接入时可在接入配置中选择同机 OpenVPN 来源。'
+              : '。仅支持 v2 或 v3 快照。'),
+        )
       : o.sessions.length
         ? table(
             ['证书身份', '隧道地址', '接收', '发送'],
@@ -135,6 +166,7 @@ function sessions(o) {
 }
 function liveBody() {
   const { ipsec, openvpn, day, events } = snapshot;
+  if (view === 'gateway') return '<div id="gw-detail">' + empty('正在读取网关…') + '</div>';
   if (view === 'sites')
     return (
       siteTable(ipsec.sites) +
@@ -167,11 +199,16 @@ function liveBody() {
     );
   if (view === 'logs')
     return box(
-      '最近 25 条记录',
+      '最近 50 条记录',
       events.length
         ? table(
-            ['时间', '类型', '对象'],
-            events.map((e) => [when(e.ts), h(e.type), h(e.entity || '系统')]),
+            ['时间', '类型', '对象', '操作结果'],
+            events.map((e) => [
+              when(e.ts),
+              h(e.type === 'gateway' ? '网关' : e.type),
+              h(e.entity || '系统'),
+              h(e.operation || '—'),
+            ]),
           )
         : empty('暂无日志。'),
     );
@@ -214,6 +251,11 @@ function liveBody() {
     '　·　OpenVPN ' +
     sources[openvpn.state] +
     '。仅反映隧道和会话，业务可达性需另行验证。</div>' +
+    (snapshot.managed
+      ? '<div class="gw-start">' +
+        '<div><h2>H3C · 云端网关</h2><small>WAN1 接入专网，WAN2 保持本地收流</small></div>' +
+        '<div class="gw-actions"><a class="btn" href="#plan">接入配置</a><a class="btn primary" href="#gateway">管理网关</a></div></div>'
+      : '') +
     gatewayCard(snapshot.gateway) +
     siteTable(ipsec.sites) +
     sessions(openvpn)
@@ -222,18 +264,19 @@ function liveBody() {
 function render() {
   if (!loaded || !snapshot) return;
   const page = location.hash.slice(1);
-  view =
-    Object.hasOwn(pages, page) && !(page === 'plan' && snapshot.role !== 'admin') ? page : 'overview';
+  view = allowedPage(page) ? page : 'overview';
   document.body.classList.remove('menu');
   drawers.close();
   menuLive();
+  GatewayUI.clearSecret();
   checkNo++;
   const actions =
     view === 'plan'
       ? '<div class="plan-actions">' +
         planActions() +
-        button('check', '检查冲突', 'access') +
-        button('save', '保存草案', 'check', 'btn primary') +
+        (snapshot.managed ? '' : button('check', '检查冲突', 'access')) +
+        button('save', '保存草案', 'check', snapshot.managed ? 'btn' : 'btn primary') +
+        (snapshot.managed ? button('gw:launch', '预检并部署', 'access', 'btn primary') : '') +
         '</div>'
       : snapshot.observe || snapshot.role === 'viewer'
         ? button('reload', '刷新状态', 'refresh')
@@ -246,8 +289,10 @@ function render() {
     '</div><div class="live-content">' +
     liveBody() +
     '</div>';
+  if (view === 'gateway') GatewayUI.fetchStatus();
   if (view === 'plan') {
     bindPlan();
+    if (snapshot.managed) GatewayUI.bindPlanAccess();
     $('params').addEventListener('input', () => {
       checkNo++;
       $('checks').replaceChildren();
@@ -272,6 +317,7 @@ async function refresh() {
   try {
     const data = await request('status');
     if (data.role !== 'admin') {
+      GatewayUI.reset();
       values = { ...HybridVPN.defaults };
       version = 0;
     }
@@ -279,6 +325,7 @@ async function refresh() {
     if (!loaded) {
       const draft = data.role === 'admin' ? await request('plan') : { revision: 0 };
       version = draft.revision;
+      GatewayUI.load(draft.access);
       if (draft.values) values = HybridVPN.plan(draft.values).input;
       loaded = true;
     }
@@ -297,7 +344,7 @@ function gatewayCard(g) {
   if (g.state === 'idle' || g.state === 'unavailable')
     return box(
       '云端网关',
-      empty(g.state === 'idle' ? '未载入网关配置。' : '采集快照失效，请检查 relay-status.timer。'),
+      empty(g.state === 'idle' ? '未载入网关配置。' : '采集快照失效，请在网关管理中运行诊断。'),
     );
   return box(
     g.mode === 'pilot' ? 'H3C 隔离联调' : 'H3C 办公网接入',
@@ -332,7 +379,13 @@ async function accounts() {
       (list.length
         ? table(
             ['只读用户', '操作'],
-            list.map((v) => [h(v.username), button('remove:' + v.id, '移除', '', 'plain')]),
+            list.map((v) => [
+              h(v.username),
+              '<div class="gw-actions">' +
+                button('reset:' + v.id, '重置密码', '', 'plain') +
+                button('remove:' + v.id, '移除', '', 'plain') +
+                '</div>',
+            ]),
           )
         : '') +
       '<h3>修改管理员密码</h3><form class="fields grid" id="change-password">' +
@@ -362,7 +415,9 @@ async function accounts() {
 }
 async function run(act) {
   const [k, id] = act.split(':');
+  if (k === 'gw') return GatewayUI.run(id);
   if (k === 'logout') {
+    GatewayUI.reset();
     try {
       await request('../logout', 'POST');
       location.replace('../index.html');
@@ -375,6 +430,24 @@ async function run(act) {
   if (k === 'close') return drawers.close();
   if (k === 'menu') return document.body.classList.toggle('menu');
   if (!snapshot || !loaded) return;
+  if (k === 'reset' && snapshot.role === 'admin') {
+    draw(
+      '重置只读账号密码',
+      '<form class="fields" id="reset-viewer"><label>新密码（12–128 位）<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="128"></label><div class="actions"><button type="submit" class="btn primary">重置并注销原会话</button></div><p role="alert" id="reset-error"></p></form>',
+    );
+    $('reset-viewer').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await request('accounts/' + id, 'PUT', Object.fromEntries(new FormData(e.target)));
+        await accounts();
+        toast('密码已重置。');
+      } catch (err) {
+        if (!loaded) failure(err);
+        else if ($('reset-error')) $('reset-error').textContent = err.message;
+      }
+    };
+    return;
+  }
   if ((k === 'accounts' || k === 'remove') && snapshot.role === 'admin') {
     try {
       if (k === 'remove') {
@@ -407,12 +480,20 @@ async function run(act) {
   }
   if (view !== 'plan') return;
   try {
+    if (k === 'json' && snapshot.managed) {
+      GatewayUI.backup(HybridVPN.plan(values).input, GatewayUI.access());
+      return;
+    }
     if (handlePlanAction(k, id)) return;
     const input = HybridVPN.plan(values).input;
     if (k === 'save' && !saving) {
       saving = true;
       try {
-        const d = await request('plan', 'PUT', { revision: version, values: input });
+        const d = await request('plan', 'PUT', {
+          revision: version,
+          values: input,
+          access: snapshot.managed ? GatewayUI.access() : null,
+        });
         version = d.revision;
         if ($('version')) $('version').textContent = String(version);
         toast('已保存草案 v' + version + '，未下发。');

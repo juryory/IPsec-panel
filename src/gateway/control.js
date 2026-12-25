@@ -8,9 +8,9 @@ const { Linux } = require('./linux');
 const vici = require('../vici');
 
 class State {
-  constructor(dir) {
+  constructor(dir, name = 'current.json') {
     this.dir = dir;
-    this.file = path.join(dir, 'current.json');
+    this.file = path.join(dir, name);
   }
   read() {
     if (!fs.existsSync(this.file)) return null;
@@ -81,7 +81,7 @@ class Gateway {
   }
   async check(p, restore = false) {
     const existing = this.store.read();
-    if (existing && !restore) throw Error('已有网关记录。先核对 status，修改前执行 down。');
+    if (existing && !restore) throw Error('已有网关记录。请在网关管理中核对当前状态，修改前先停用。');
     const version = await this.request('version');
     const { conns, keys } = await this.inventory();
     if (conns.length || keys.length || (await this.request('list-sas', {}, 'list-sa')).length)
@@ -95,11 +95,11 @@ class Gateway {
       accessRules: p.access?.rules.length || 0,
     };
   }
-  async up(p, record = null) {
+  async up(p, record = null, identity = null) {
     const summary = await this.check(p, !!record);
     const rec = record || {
-      id: crypto.randomBytes(6).toString('hex'),
-      secret: crypto.randomBytes(32).toString('hex'),
+      id: identity?.id ?? crypto.randomBytes(6).toString('hex'),
+      secret: identity?.secret ?? crypto.randomBytes(32).toString('hex'),
       input: p.input,
       access: p.access,
       created: Date.now(),
@@ -114,7 +114,7 @@ class Gateway {
       const live = await this.inventory();
       if (!live.conns.includes(s.name) || !live.keys.includes(s.key))
         throw Error('VICI 未确认连接或密钥。');
-      this.store.write({ ...rec, phase: 'ready' });
+      this.store.write({ ...rec, phase: 'ready', generation: crypto.randomUUID() });
       return {
         ...summary,
         connection: s.name,
@@ -127,7 +127,7 @@ class Gateway {
         await this.down();
         if (record) this.store.write(record);
       } catch {
-        throw Error(error.message + ' 自动清理未完成，记录已保留。恢复 VICI 后执行 relayctl down。');
+        throw Error(error.message + ' 自动清理未完成，记录已保留。恢复 VICI 后请在网关管理中完成清理。');
       }
       throw error;
     }
@@ -143,7 +143,7 @@ class Gateway {
         !inventory.keys.includes(s.key) ||
         !(await this.host.verify(p, record.id))
       )
-        throw Error('网关状态不完整，请执行 down 并重新载入。');
+        throw Error('网关状态不完整，请先停用网关，再恢复原配置。');
       return { state: 'loaded' };
     }
     return this.up(p, record);
@@ -159,7 +159,7 @@ class Gateway {
       await this.request('terminate', { ike: s.name, force: 'yes', timeout: '3000' });
     const current = await this.inventory();
     if (current.conns.includes(s.name) || current.keys.includes(s.key) || (await this.sas(s)).length)
-      throw Error('连接尚未完全卸载，请重试 down。');
+      throw Error('连接尚未完全卸载，请再次停用网关。');
     await this.host.remove(p, record.id);
     this.store.clear();
     return { state: 'removed' };

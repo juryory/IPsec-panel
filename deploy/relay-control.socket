@@ -1,0 +1,12 @@
+[Unit]
+Description=Relay local gateway control channel
+[Socket]
+ListenStream=/run/relay-control.sock
+Accept=yes
+SocketUser=root
+SocketGroup=relay-console
+SocketMode=0660
+MaxConnections=8
+RemoveOnStop=true
+[Install]
+WantedBy=sockets.target

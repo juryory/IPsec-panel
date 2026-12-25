@@ -42,7 +42,9 @@ module.exports = {
   tls: observe ? 'off' : env.PANEL_TLS || 'off',
   tlsCert: env.PANEL_TLS_CERT || '',
   tlsKey: env.PANEL_TLS_KEY || '',
-  trustProxy: !observe && bool(env.TRUST_PROXY, false),
+  trustProxy: observe ? Boolean(env.RELAY_ORIGIN) : bool(env.TRUST_PROXY, false),
+  relayOrigin: observe ? env.RELAY_ORIGIN : null,
+  gatewaySocket: observe && !mock && env.RELAY_CONTROL==='1' ? '/run/relay-control.sock' : null,
 
   dataDir,
   dbPath: path.join(dataDir, 'panel.db'),

@@ -88,6 +88,16 @@ class Linux {
       throw e;
     }
   }
+  async restart() {
+    // The restore unit uses the same flock. Queue the restart and release this lock first.
+    await this.cmd('systemctl', [
+      '--no-block',
+      'restart',
+      'strongswan.service',
+      'relay-gateway.service',
+      'relay-status.timer',
+    ]);
+  }
   async logs() {
     const text = await this.cmd('journalctl', [
       '-u',

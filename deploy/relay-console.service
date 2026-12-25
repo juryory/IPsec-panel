@@ -8,6 +8,9 @@ Group=relay-console
 WorkingDirectory=/opt/relay/app
 Environment=RELAY_DATA_DIR=/var/lib/relay-console
 Environment=RELAY_GATEWAY_FILE=/run/relay-status/gateway.json
+Environment=RELAY_CONTROL=1
+EnvironmentFile=-/etc/relay/console.env
+LimitCORE=0
 Environment=RELAY_PORT=18089
 Environment=POLL_INTERVAL=15
 ExecStart=/opt/relay/runtime/bin/node src/server.js --observe
@@ -22,7 +25,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
 CapabilityBoundingSet=
-RestrictAddressFamilies=AF_INET AF_INET6
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 IPAddressDeny=any
 IPAddressAllow=localhost
 InaccessiblePaths=-/var/lib/relay-gateway -/run/charon.vici

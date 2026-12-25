@@ -8,11 +8,12 @@ const monitor = require('./monitor');
 const { plan, defaults } = require('../public/relay/hybrid');
 const { inventory, readOpenVPN, checkConflicts } = require('./relay-status');
 
-// Mounted after session & CSRF middleware. This module has no apply/restart endpoints.
+// Runs behind session, role and CSRF middleware. Only an installed controller can mutate the gateway.
 router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+router.post('/gateway/:action', require('./gateway-api').gatewayAction);
 function current() {
   if (!config.gatewayFile) return null;
   try {
@@ -39,18 +40,26 @@ function validated(input) {
 }
 function saved() {
   const row = q.get('SELECT revision,updated_at,payload FROM relay_draft WHERE id=1');
-  return row
-    ? { revision: row.revision, saved: row.updated_at, values: JSON.parse(row.payload) }
-    : { revision: 0, saved: null, values: null };
+  if (!row) return { revision: 0, saved: null, values: null };
+  const parsed = JSON.parse(row.payload);
+  return {
+    revision: row.revision,
+    saved: row.updated_at,
+    ...(parsed.values ? parsed : { values: parsed }),
+  };
 }
 router.get('/status', async (req, res) => {
   const openvpn = await sample();
   const state = loadState();
   const ipsec = inventory(state, monitor.snapshot(), now(), config.pollInterval);
   const day = q.get('SELECT SUM(rx) rx,SUM(tx) tx FROM traffic WHERE bucket>=?', now() - 86400);
-  const events = q.all('SELECT ts,type,entity FROM events ORDER BY id DESC LIMIT 25');
+  const events = q.all(
+    "SELECT ts,type,entity,CASE WHEN type='gateway' THEN detail END AS operation FROM events ORDER BY id DESC LIMIT 50",
+  );
+  const managed = !!config.gatewaySocket && req.account.role === 'admin';
   res.json({
     gateway: current()?.health,
+    managed,
     role: req.account.role,
     username: req.account.username,
     mock: config.mock,
@@ -67,6 +76,27 @@ router.get('/accounts', (_req, res) =>
 router.post('/accounts', (req, res) => {
   require('./auth').createViewer(req.body?.username, req.body?.password);
   res.status(201).json({ ok: true });
+});
+router.put('/accounts/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const password = req.body?.password;
+  if (
+    !Number.isSafeInteger(id) ||
+    id < 1 ||
+    typeof password !== 'string' ||
+    password.length < 12 ||
+    password.length > 128
+  )
+    throw bad('请设置 12–128 位密码。');
+  const account = q.get('SELECT username FROM console_viewers WHERE id=?', id);
+  if (!account) throw new HttpError(404, '用户不存在');
+  const hash = require('./auth').hashPassword(password);
+  q.tx(() => {
+    q.run('UPDATE console_viewers SET password_hash=? WHERE id=?', hash, id);
+    q.run('DELETE FROM sessions WHERE viewer_id=?', id);
+    logEvent('admin', account.username, '重置只读账户密码并撤销原会话');
+  });
+  res.json({ ok: true });
 });
 router.delete('/accounts/:id', (req, res) => {
   const id = Number(req.params.id);
@@ -90,7 +120,17 @@ router.put('/plan', (req, res) => {
   if (!Number.isSafeInteger(revision) || revision < 0) throw bad('需要草案版本号。');
   const p = validated(values);
   // Confirmation flags are specific to the maintenance window. Do not restore on load.
-  const payload = JSON.stringify({ ...p.input, owner: 'legacy', acl: false, isolation: false });
+  const access = req.body?.access;
+  const valuesOnly = { ...p.input, owner: 'legacy', acl: false, isolation: false };
+  if (access != null) {
+    if (p.input.mode !== 'cutover' || !config.gatewaySocket) throw bad('授权只能用于正式接入。');
+    try {
+      require('./gateway/spec').validateAccess(p, access);
+    } catch (e) {
+      throw bad(e.message);
+    }
+  }
+  const payload = JSON.stringify(access ? { values: valuesOnly, access } : valuesOnly);
   const result = q.tx(() => {
     if (saved().revision !== revision)
       throw new HttpError(409, '其他窗口已保存更新，请先导出当前规划，再刷新页面。');

@@ -1,0 +1,20 @@
+[Unit]
+Description=Relay single gateway operation
+CollectMode=inactive-or-failed
+[Service]
+Group=relay-console
+ExecStart=/usr/local/sbin/relayctl rpc
+StandardInput=socket
+StandardOutput=inherit
+StandardError=journal
+RuntimeMaxSec=160
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/relay-gateway -/run/relay-status
+# iptables uses the xtables lock, shared with the status collector.
+ReadWritePaths=/run/xtables.lock
+ProtectControlGroups=true
+UMask=0077
+LimitCORE=0

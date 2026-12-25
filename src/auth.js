@@ -106,7 +106,7 @@ function parseCookies(header) {
 }
 
 function isSecure(req) {
-  return req.secure || (config.trustProxy && req.headers['x-forwarded-proto'] === 'https');
+  return req.secure;
 }
 
 function setCookie(req, res, value, maxAge) {
@@ -214,7 +214,6 @@ module.exports = {
   ensureAdmin,
   setAdminPassword,
   verifyPassword,
-  hashPassword,
   login,
   logout,
   currentSession,

@@ -8,7 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { randomBytes } = require('node:crypto');
 
-test('observer is loopback-only, has its own session and cannot load the legacy API', async (t) => {
+async function observer(t, publicOrigin = '') {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-observe-'));
   const password = randomBytes(24).toString('hex');
   const child = spawn(process.execPath, [path.join(__dirname, '../src/server.js'), '--observe'], {
@@ -16,6 +16,8 @@ test('observer is loopback-only, has its own session and cannot load the legacy 
       ...process.env,
       MOCK: '0',
       RELAY_PORT: '0',
+      RELAY_ORIGIN: publicOrigin,
+      RELAY_CONTROL: '0',
       PANEL_HOST: '0.0.0.0',
       RELAY_ADMIN_USER: 'observer',
       RELAY_DATA_DIR: path.join(tmp, 'observer'),
@@ -52,8 +54,47 @@ test('observer is loopback-only, has its own session and cannot load the legacy 
       }
     });
   });
+  return { password, origin, tmp, logText: () => log };
+}
+test('managed console pins the HTTPS origin and sets secure cookies', async (t) => {
+  const { origin, password } = await observer(t, 'https://vpn.example.com');
+  async function post(extra = {}) {
+    const headers = {
+      'content-type': 'application/json',
+      'x-requested-with': 'ipsec-panel',
+      host: 'vpn.example.com',
+      origin: 'https://vpn.example.com',
+      'x-forwarded-proto': 'https',
+      ...extra,
+    };
+    return new Promise((resolve, reject) => {
+      const req = require('node:http').request(
+        origin + '/api/login',
+        { method: 'POST', headers },
+        (res) => {
+          res.resume();
+          resolve(res);
+        },
+      );
+      req.on('error', reject);
+      req.end(JSON.stringify({ username: 'observer', password }));
+    });
+  }
+  for (const override of [
+    { host: 'bad.test' },
+    { origin: 'https://bad.test' },
+    { 'x-forwarded-proto': 'http' },
+  ])
+    assert.equal((await post(override)).statusCode, 403);
+  const accepted = await post();
+  assert.equal(accepted.statusCode, 200);
+  assert.match(accepted.headers['set-cookie'][0], /; Secure/i);
+  assert.match(accepted.headers['strict-transport-security'], /max-age=/);
+});
+test('observer is loopback-only, has its own session and cannot load the legacy API', async (t) => {
+  const { password, origin, tmp, logText } = await observer(t);
   const headers = { 'content-type': 'application/json', 'x-requested-with': 'ipsec-panel' };
-  assert.equal((await fetch(origin+'/relay/console.html',{redirect:'manual'})).status,302);
+  assert.equal((await fetch(origin + '/relay/console.html', { redirect: 'manual' })).status, 302);
   const login = await fetch(origin + '/api/login', {
     method: 'POST',
     headers,
@@ -71,12 +112,12 @@ test('observer is loopback-only, has its own session and cannot load the legacy 
   assert.equal(snapshot.openvpn.state, 'unavailable');
   assert.equal((await api('overview')).status, 403);
   assert.equal((await api('service/reload', 'POST')).status, 403);
-  const page = await (await fetch(origin + '/relay/console.html',{headers})).text();
+  const page = await (await fetch(origin + '/relay/console.html', { headers })).text();
   assert.match(page, /src="console.js"/);
   assert.doesNotMatch(page, /src="(demo|relay).js"/);
   assert.equal((await api('logout', 'POST')).status, 200);
   assert.equal((await api('relay/status')).status, 401);
-  assert.ok(!log.includes(password));
+  assert.ok(!logText().includes(password));
   assert.ok(fs.existsSync(path.join(tmp, 'observer', 'panel.db')));
   for (const folder of ['swanctl', 'production']) assert.ok(!fs.existsSync(path.join(tmp, folder)));
 });

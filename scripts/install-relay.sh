@@ -13,14 +13,34 @@ esac
 root=/opt/relay
 src=$(cd "$(dirname "$0")/.." && pwd)
 seed=''
+domain=''
+proxy=''
+statusFile=''
 mirror=https://nodejs.org/dist
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --admin-file) seed=$(realpath -e "$2"); shift 2 ;;
+    --domain|--https-ip|--proxy-domain) proxy=$1; domain=$2; shift 2 ;;
+    --openvpn-status) statusFile=$(realpath -e "$2"); shift 2 ;;
     --cn) mirror=https://npmmirror.com/mirrors/node; shift ;;
-    *) die '支持 --admin-file 私有初始化文件、--cn。' ;;
+    *) die '支持 --admin-file、--domain、--https-ip、--proxy-domain、--openvpn-status、--cn。' ;;
   esac
 done
+if [[ -n $proxy ]]; then
+  if [[ $proxy == --https-ip ]]; then
+    [[ $domain =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die '请输入 IPv4 地址。'
+    IFS=. read -ra octets <<<"$domain"
+    for octet in "${octets[@]}"; do ((10#$octet <= 255)) || die 'IP 地址无效。'; done
+  else
+    [[ $domain =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || die '请输入小写域名，不要包含协议、路径或端口。'
+  fi
+  if [[ $proxy != --proxy-domain && ! -f $root/.relay-caddy ]]; then
+    [[ ! -e /etc/caddy/Caddyfile ]] || die '已存在 Caddy，请使用 --proxy-domain 并配置现有代理。'
+    if command -v ss >/dev/null && [[ -n $(ss -H -ltn '( sport = :80 or sport = :443 )') ]]; then
+      die '80 或 443 端口占用，请使用 --proxy-domain。'
+    fi
+  fi
+fi
 if [[ -n $seed ]]; then
   [[ -f $seed && $(stat -c %s "$seed") -le 2048 ]] || die '初始化文件无效。'
   [[ ! -e /var/lib/relay-console/panel.db ]] || die '已有控制台数据，升级时请去掉 --admin-file。'
@@ -82,7 +102,7 @@ install -d -m 0700 -o relay-console -g relay-console /var/lib/relay-console
 if [[ -d $root/app ]]; then mv "$root/app" "$tmp/old"; fi
 mv "$tmp/app" "$root/app"
 install -m 0755 "$src/scripts/relayctl" /usr/local/sbin/relayctl
-install -m 0644 "$src"/deploy/relay-*.service "$src/deploy/relay-status.timer" /etc/systemd/system/
+install -m 0644 "$src"/deploy/relay-*.service "$src/deploy/relay-control.socket" "$src/deploy/relay-status.timer" /etc/systemd/system/
 if [[ -n $seed ]]; then
   # Test the seed in a temporary database, then bootstrap the real console.
   install -m 0600 -o relay-console -g relay-console "$seed" "$tmp/seed"
@@ -94,13 +114,49 @@ if [[ -n $seed ]]; then
     "$root/runtime/bin/node" -e "process.argv.push('--observe');require('./src/auth').ensureAdmin()")
   rm -f "$tmp/seed"
 fi
+install -d -m 0755 /etc/relay
+if [[ -n $statusFile ]]; then
+  [[ -f $statusFile && $statusFile =~ ^/[a-zA-Z0-9_./-]+$ ]] || die '状态文件路径无效。'
+  printf '%s\n' "$statusFile" >/etc/relay/openvpn-status
+fi
+if [[ -n $proxy ]]; then
+  printf 'RELAY_ORIGIN=https://%s\n' "$domain" >/etc/relay/console.env
+fi
+install -m 0644 "$src/deploy/relay-tmpfiles.conf" /etc/tmpfiles.d/relay.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/relay.conf
 systemctl daemon-reload
 systemctl enable --now strongswan.service
 swanctl --stats >/dev/null
-systemctl enable --now relay-gateway.service relay-status.timer
+systemctl enable --now relay-control.socket relay-gateway.service relay-status.timer
 systemctl start relay-status.service
+(cd "$root/app"; runuser -u relay-console -- env -i "$root/runtime/bin/node" -e "
+  require('./src/gateway/bridge').call('/run/relay-control.sock',{action:'inspect'})
+    .then(r=>{if(!r.result)process.exitCode=1}).catch(()=>{process.exitCode=1})
+") || die 'Web 网关管理通道自检未通过，请检查 relay-control.socket 和 relay-control@ 服务。'
 systemctl enable relay-console.service
 systemctl restart relay-console.service
-curl --retry 8 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:18089/api/session | grep -q '"observe":true' || die '面板启动失败，请检查 journalctl -u relay-console。'
-echo 'Relay 已就绪。控制台仅监听 127.0.0.1:18089。运行 sudo relayctl status 查看网关。'
+headers=()
+if [[ -f /etc/relay/console.env ]]; then
+  host=$(sed -n 's#^RELAY_ORIGIN=https://##p' /etc/relay/console.env)
+  headers=(-H "Host: $host" -H 'X-Forwarded-Proto: https')
+fi
+curl --retry 8 --retry-delay 1 --retry-connrefused -fsS "${headers[@]}" http://127.0.0.1:18089/api/session | grep -q '"observe":true' || die '控制台未能启动。'
+if [[ $proxy == --domain || $proxy == --https-ip ]]; then
+  touch "$root/.relay-caddy"
+  apt-get install -y --no-remove --no-install-recommends caddy
+  {
+    echo "https://$domain {"
+    if [[ $proxy == --https-ip ]]; then echo '  tls internal'; fi
+    echo '  reverse_proxy 127.0.0.1:18089'
+    echo '}'
+  } >"$tmp/Caddyfile"
+  caddy validate --config "$tmp/Caddyfile" --adapter caddyfile
+  install -m 0644 "$tmp/Caddyfile" /etc/caddy/Caddyfile
+  systemctl enable --now caddy
+  systemctl reload caddy
+  if [[ $proxy == --https-ip ]]; then
+    echo '首次部署请将服务器 /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt 安全复制到管理电脑并验证后信任，仅复制证书。'
+  fi
+fi
+if [[ -n ${host:-} ]]; then echo "Relay 控制台 https://$host/"; else echo '控制台仅监听 127.0.0.1:18089。'; fi
 if [[ -f /var/lib/relay-console/initial-password.txt ]]; then echo '随机初始密码保存在 /var/lib/relay-console/initial-password.txt。'; fi

@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { Gateway, State } = require('../src/gateway/control');
 const { compile } = require('../src/gateway/spec');
-const { report } = require('../src/gateway/report');
+const { publish } = require('../src/gateway/operations');
 const { defaults } = require('../public/relay/hybrid');
 
 function read(file) {
@@ -63,18 +63,12 @@ async function execute(g, [cmd, file, acl, ...more]) {
       );
       return;
     }
-    case 'publish': {
-      const file = '/run/relay-status/gateway.json';
-      try {
-        const data = await report(g);
-        const tmp = file + '.' + process.pid;
-        fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
-        fs.chmodSync(tmp, 0o640);
-        fs.renameSync(tmp, file);
-      } catch (e) {
-        fs.rmSync(file, { force: true });
-        throw e;
-      }
+    case 'publish':
+      return publish(g);
+    case 'rpc': {
+      const response = await require('../src/gateway/bridge').respond(g,process.stdin);
+      process.stdin.unref?.();
+      process.stdout.write(JSON.stringify(response) + '\n');
       return;
     }
     default:

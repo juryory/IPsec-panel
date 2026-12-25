@@ -43,7 +43,7 @@ function planner() {
     pilot = values.mode === 'pilot';
   const check = (n, l) =>
     `<label class="tick full"><input type="checkbox" name="${n}" ${(n === 'owner' ? values.owner === 'released' : values[n]) ? 'checked' : ''}>${l}</label>`;
-  return `<div class="notice">ER3208G3-X · 配置预览只生成填写指南和无密钥草案。页面不会连接路由器，也不会修改线上路由。</div>
+  return `<div class="notice">ER3208G3-X · 预览和保存草案不会下发配置。云端部署后，仍需在 H3C 管理页填写参数。</div>
  <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${button('mode:cutover', '正式切换', '', !pilot ? 'on' : '')}</div></div>
  <form class="fields grid" id="params" style="margin-top:18px">
  <div class="full">${f('host', '云端公网 IP 或域名')}</div>
@@ -178,12 +178,35 @@ function planActions() {
 async function importPlan(file) {
   if (!file) return;
   try {
-    if (file.size > 16384) throw Error('规划文件超过 16 KB。');
-    const input = JSON.parse(await file.text());
+    if (file.size > 32768) throw Error('规划文件超过 32 KB。');
+    const raw = JSON.parse(await file.text());
+    const backup = raw?.format === 'relay-web-v1';
+    const input = backup ? raw.values : raw;
+    const access = backup ? raw.access : null;
+    if (access != null) {
+      if (typeof GatewayUI === 'undefined' || !snapshot?.managed || input?.mode !== 'cutover')
+        throw Error('此备份含正式授权，请在已部署的管理面板导入。');
+      if (
+        typeof access.interface !== 'string' ||
+        typeof access.statusFile !== 'string' ||
+        !Array.isArray(access.rules) ||
+        access.rules.length > 64 ||
+        access.rules.some(
+          (r) =>
+            !r ||
+            typeof r.from !== 'string' ||
+            typeof r.to !== 'string' ||
+            !['tcp', 'udp', 'icmp'].includes(r.protocol) ||
+            !(r.port === null || Number.isInteger(r.port)),
+        )
+      )
+        throw Error('授权清单格式无效。');
+    }
     if (!input || Object.keys(HybridVPN.defaults).some((k) => !Object.hasOwn(input, k)))
       throw Error('缺少字段，请选择 Relay 导出的 JSON。');
     const parsed = HybridVPN.plan(input);
     if (view !== 'plan') return;
+    if (typeof GatewayUI !== 'undefined') GatewayUI.load(access);
     values = { ...parsed.input, owner: 'legacy', acl: false, isolation: false };
     tab = 0;
     render();
