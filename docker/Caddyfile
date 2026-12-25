@@ -1,0 +1,10 @@
+{
+	admin off
+}
+https://{$RELAY_HOST} {
+	# Automatic HTTPS
+	reverse_proxy 127.0.0.1:18089 {
+		header_up Host {host}
+		header_up X-Forwarded-Proto https
+	}
+}

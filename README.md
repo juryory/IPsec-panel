@@ -1,6 +1,8 @@
 # IPsec Panel
 
-> **[Relay Web 控制台 · 云端部署与 H3C 联调](docs/cloud.md)**　首次安装时选择 HTTPS 入口，之后在网页内预检、部署、查看 H3C 参数、探测、调整授权和回退。另见 [离线规划与观察模式](docs/relay.md)。下文为原管理服务说明，请勿混装。
+> **[Relay 3.1 · Docker Compose 部署和网页升级](docs/compose.md)**　默认 Compose 文件启动新版 Relay，支持独立 HTTPS 入口、宝塔代理与应用版本回退。
+>
+> **[systemd 部署与 H3C 联调](docs/cloud.md)**　首次安装时选择 HTTPS 入口，之后在网页内预检、部署、查看 H3C 参数、探测、调整授权和回退。另见 [离线规划与观察模式](docs/relay.md)。下文为原管理服务说明，请勿混装。
 
 基于 **strongSwan** 的 IPsec 管理面板，专为「公司用 H3C 路由器、但没有公网 IP」的场景设计：
 在一台有公网 IP 的云服务器上部署面板，让各地 H3C 主动连上来，员工在外面也能通过云端访问公司内网。
@@ -47,19 +49,19 @@
 
 以下部署方式任选一种。
 
-### 方式一：Docker
+### 方式一 · 旧版 Docker 单容器
 
 ```bash
-git clone https://github.com/juryory/IPsec-panel.git
+git clone --branch refactor/hybrid-vpn-console https://github.com/juryory/IPsec-panel.git
 cd IPsec-panel
-bash scripts/docker-install.sh          # 国内服务器加 --cn 使用国内镜像
+bash scripts/docker-install.sh --legacy # 国内服务器加 --cn 使用国内镜像
 ```
 
 或手动执行：
 
 ```bash
-docker compose up -d --build
-docker compose logs -f                  # 首次启动的随机密码保存在 data/initial-password.txt
+docker compose -f docker-compose.legacy.yml up -d --build
+docker compose -f docker-compose.legacy.yml logs -f                  # 首次启动的随机密码保存在 data/initial-password.txt
 ```
 
 容器使用 `network_mode: host` 和 `NET_ADMIN` 权限，strongSwan 和面板在同一个容器里运行。数据保存在 `./data`。

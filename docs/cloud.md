@@ -2,6 +2,8 @@
 
 当前版本管理一台专用云网关和一条 H3C 站点连接。首次安装后，日常管理使用浏览器。面板停止不会主动卸载隧道。先验证 WAN1 到云端的单主机连接，保留原 OpenVPN 和 WAN2 本地收流路径。
 
+> 这里介绍 systemd 部署。若需要在网页中一键升级应用，请使用 [Docker Compose 安装指南](compose.md)，安装后从本文第 2 节开始联调。
+
 ## 1. 首次部署
 
 准备支持 systemd、XFRM、iptables、有公网 IPv4 的独立虚拟机。优先选 Debian 12，也支持 Debian 13 和 Ubuntu 24.04 的 amd64、arm64。不要混装其他 IPsec 服务、原 IPsec Panel 或旧 Docker 镜像。
@@ -74,6 +76,6 @@ sudo bash scripts/install-relay.sh --domain vpn.example.com --admin-file /root/r
 
 ## 6. 管理边界
 
-Web 服务以普通账号运行。特权操作经过本机受限套接字和固定动作清单，和状态采集共用网关锁。浏览器不能提交任意命令、路径或服务名。面板不接管 H3C、上游路由器和云安全组。软件版本升级、主机或管理入口不可用时的救援仍需使用服务器管理通道。离线预览与独立观察模式不会提供网关管理权限。
+Web 服务以普通账号运行。特权操作经过本机受限套接字和固定动作清单，和状态采集共用网关锁。浏览器不能提交任意命令、路径或服务名。面板不接管 H3C、上游路由器和云安全组。systemd 版软件升级、主机或管理入口不可用时的救援仍需使用服务器管理通道。离线预览与独立观察模式不会提供网关管理权限。
 
 参考 [strongSwan 安装](https://docs.strongswan.org/docs/latest/install/install.html)、[配置字段](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html)、[VICI 接口](https://github.com/strongswan/strongswan/blob/5.9.8/src/libcharon/plugins/vici/README.md) 和 [转发与 NAT](https://docs.strongswan.org/docs/latest/howtos/forwarding.html)。

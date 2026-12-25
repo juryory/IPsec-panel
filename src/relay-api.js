@@ -13,6 +13,7 @@ router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+router.post('/updates/:action', require('./gateway-api').updateAction);
 router.post('/gateway/:action', require('./gateway-api').gatewayAction);
 function current() {
   if (!config.gatewayFile) return null;
@@ -60,6 +61,7 @@ router.get('/status', async (req, res) => {
   res.json({
     gateway: current()?.health,
     managed,
+    updates: managed && !!config.updateSocket,
     role: req.account.role,
     username: req.account.username,
     mock: config.mock,

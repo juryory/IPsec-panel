@@ -17,6 +17,9 @@ if (!observe && fs.existsSync(envFile)) {
 
 const env = process.env;
 const mock = env.MOCK === '1' || process.argv.includes('--mock');
+const dockerWeb = observe && !mock && env.RELAY_ROLE === 'web';
+if (dockerWeb && !/^https:\/\/[a-z0-9.-]+$/.test(env.RELAY_ORIGIN || ''))
+  throw Error('需要指定有效的 HTTPS 入口。');
 const defaultData = mock ? path.join(__dirname, '..', 'data') : '/var/lib/ipsec-panel';
 
 function bool(v, def) {
@@ -25,7 +28,9 @@ function bool(v, def) {
 }
 
 const dataDir = observe
-  ? path.resolve(env.RELAY_DATA_DIR || path.join(require('node:os').homedir(), '.local', 'share', 'relay-observer'))
+  ? path.resolve(
+      env.RELAY_DATA_DIR || path.join(require('node:os').homedir(), '.local', 'share', 'relay-observer'),
+    )
   : env.DATA_DIR || defaultData;
 
 if (observe && path.resolve(env.DATA_DIR || defaultData) === dataDir) {
@@ -35,16 +40,24 @@ if (observe && path.resolve(env.DATA_DIR || defaultData) === dataDir) {
 module.exports = {
   mock,
   observe,
-  host: observe ? '127.0.0.1' : env.PANEL_HOST || '127.0.0.1',
+  host: dockerWeb ? '0.0.0.0' : observe ? '127.0.0.1' : env.PANEL_HOST || '127.0.0.1',
   // 开发模式默认 18088：Windows 上 8088 常落在 Hyper-V/WinNAT 保留端口段内，监听会报 EACCES
-  port: observe ? Number(env.RELAY_PORT || '18089') : parseInt(env.PANEL_PORT || (mock ? '18088' : '8088'), 10),
+  port: observe
+    ? Number(env.RELAY_PORT || '18089')
+    : parseInt(env.PANEL_PORT || (mock ? '18088' : '8088'), 10),
   // off: 纯 HTTP（放在 Nginx 反代后面）；auto: 自签 HTTPS；custom: 使用 PANEL_TLS_CERT / PANEL_TLS_KEY
   tls: observe ? 'off' : env.PANEL_TLS || 'off',
   tlsCert: env.PANEL_TLS_CERT || '',
   tlsKey: env.PANEL_TLS_KEY || '',
   trustProxy: observe ? Boolean(env.RELAY_ORIGIN) : bool(env.TRUST_PROXY, false),
   relayOrigin: observe ? env.RELAY_ORIGIN : null,
-  gatewaySocket: observe && !mock && env.RELAY_CONTROL==='1' ? '/run/relay-control.sock' : null,
+  dockerWeb,
+  updateSocket: dockerWeb ? '/releases/manager.sock' : null,
+  gatewaySocket: dockerWeb
+    ? '/channel/control.sock'
+    : observe && !mock && env.RELAY_CONTROL === '1'
+      ? '/run/relay-control.sock'
+      : null,
 
   dataDir,
   dbPath: path.join(dataDir, 'panel.db'),
@@ -63,8 +76,8 @@ module.exports = {
   hubInterface: env.HUB_INTERFACE || 'ipsp0',
   pollInterval: Math.max(10, parseInt(env.POLL_INTERVAL || '30', 10)),
 
-  adminUser: observe ? (env.RELAY_ADMIN_USER || 'juryory') : env.ADMIN_USER || 'juryory',
+  adminUser: observe ? env.RELAY_ADMIN_USER || 'juryory' : env.ADMIN_USER || 'juryory',
   bootstrap: observe ? env.RELAY_ADMIN_FILE : env.ADMIN_FILE,
   gatewayFile: observe ? env.RELAY_GATEWAY_FILE : null,
-  adminPassword: observe ? (env.RELAY_ADMIN_PASSWORD || '') : env.ADMIN_PASSWORD || '',
+  adminPassword: observe ? env.RELAY_ADMIN_PASSWORD || '' : env.ADMIN_PASSWORD || '',
 };

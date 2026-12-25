@@ -8,3 +8,6 @@ relay-admin*.json
 relay-plan*.json
 relay-access*.json
 swanctl.conf
+
+relay-app.json.gz
+relay-ca.crt

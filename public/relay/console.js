@@ -7,6 +7,7 @@ const pages = {
   users: '远程成员',
   plan: '接入配置',
   logs: '活动日志',
+  updates: '版本管理',
 };
 const statusNames = {
   unknown: '采集不可用',
@@ -75,7 +76,8 @@ function allowedPage(k) {
   return (
     Object.hasOwn(pages, k) &&
     (k !== 'plan' || snapshot.role === 'admin') &&
-    (k !== 'gateway' || snapshot.managed)
+    (k !== 'gateway' || snapshot.managed) &&
+    (k !== 'updates' || snapshot.updates)
   );
 }
 function menuLive() {
@@ -92,7 +94,7 @@ function menuLive() {
           '" href="#' +
           k +
           '">' +
-          icon(k === 'gateway' ? 'server' : k) +
+          icon(k === 'gateway' ? 'server' : k === 'updates' ? 'refresh' : k) +
           v +
           '</a>',
       )
@@ -166,6 +168,7 @@ function sessions(o) {
 }
 function liveBody() {
   const { ipsec, openvpn, day, events } = snapshot;
+  if (view === 'updates') return '<div id="version-manager">' + empty('正在读取版本…') + '</div>';
   if (view === 'gateway') return '<div id="gw-detail">' + empty('正在读取网关…') + '</div>';
   if (view === 'sites')
     return (
@@ -289,6 +292,7 @@ function render() {
     '</div><div class="live-content">' +
     liveBody() +
     '</div>';
+  UpdateUI.mount();
   if (view === 'gateway') GatewayUI.fetchStatus();
   if (view === 'plan') {
     bindPlan();
@@ -416,6 +420,7 @@ async function accounts() {
 async function run(act) {
   const [k, id] = act.split(':');
   if (k === 'gw') return GatewayUI.run(id);
+  if (k === 'update') return UpdateUI.run(id);
   if (k === 'logout') {
     GatewayUI.reset();
     try {
@@ -529,6 +534,6 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload();
 });
 setInterval(() => {
-  if (!document.hidden && !drawers.open && view !== 'plan' && loaded) refresh();
+  if (!document.hidden && !drawers.open && view !== 'plan' && view !== 'updates' && loaded) refresh();
 }, 30000);
 refresh();

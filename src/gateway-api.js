@@ -80,6 +80,11 @@ async function gatewayAction(req, res) {
     pending.delete(sid);
   if (exclusive) executing = true;
   try {
+    if (exclusive && config.updateSocket) {
+      const { phase } = await versionRequest({ action: 'status' });
+      if (['downloading', 'verifying', 'recovering'].includes(phase))
+        throw new HttpError(409, '正在切换版本，暂时不能操作网关。');
+    }
     if (sensitive.includes(action)) audit('已确认');
     let result;
     try {
@@ -111,4 +116,49 @@ async function gatewayAction(req, res) {
     if (exclusive) executing = false;
   }
 }
-module.exports = { gatewayAction };
+async function versionRequest(body) {
+  let response;
+  try {
+    response = await bridge.call(config.updateSocket, body);
+  } catch {
+    throw new HttpError(503, '版本服务未响应，请稍后刷新。');
+  }
+  if (!response?.result) throw new HttpError(409, response?.error || '无法获取版本状态。');
+  return response.result;
+}
+
+async function updateAction(req, res) {
+  if (!config.gatewaySocket || !config.updateSocket || req.account?.role !== 'admin')
+    throw new HttpError(403, '仅 Docker 管理员可使用版本管理。');
+  const { action } = req.params;
+  const body = req.body || {};
+  if (['status', 'check'].includes(action)) {
+    exact(body, []);
+    return res.json(await versionRequest({ action }));
+  }
+  if (!['install', 'rollback'].includes(action)) throw bad('未知版本操作。');
+  exact(body, ['id', 'epoch', 'password']);
+  if (
+    typeof body.id !== 'string' ||
+    !/^(?:[a-f0-9]{64}|base)$/.test(body.id) ||
+    typeof body.epoch !== 'string' ||
+    !/^[0-9a-f-]{36}$/.test(body.epoch)
+  )
+    throw bad('无效版本。');
+  if (executing) throw new HttpError(409, '请等待当前网关操作结束。');
+  confirm(req, body.password);
+  executing = true;
+  const note = action === 'install' ? '应用升级' : '版本回退';
+  try {
+    pending.clear();
+    const result = await versionRequest({ action, id: body.id, epoch: body.epoch });
+    logEvent('gateway', req.account.username, note + ' · 已提交 ' + body.id.slice(0, 12));
+    res.json(result);
+  } catch (e) {
+    logEvent('gateway', req.account.username, note + ' · 失败或未确认');
+    throw e;
+  } finally {
+    executing = false;
+  }
+}
+module.exports = { gatewayAction, updateAction };
