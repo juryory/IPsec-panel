@@ -10,6 +10,7 @@
   },
   "scripts": {
     "start": "node src/server.js",
+    "observe": "node src/server.js --observe",
     "dev": "node src/server.js --mock",
     "cli": "node src/cli.js",
     "test": "node --test"

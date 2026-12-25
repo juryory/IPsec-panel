@@ -58,8 +58,8 @@ async function main() {
     console.log('==================================================');
     console.log(' 已创建管理员账号');
     console.log(`   用户名: ${created.username}`);
-    console.log(`   密码:   ${created.password}`);
-    console.log(` （同时保存在 ${created.file}，修改密码后自动删除）`);
+    if (!config.observe) console.log(`   密码:   ${created.password}`);
+    console.log(`   初始凭据保存在 ${created.file}`);
     console.log('==================================================');
   }
 
@@ -70,7 +70,7 @@ async function main() {
   const server = tls ? https.createServer(tls, app) : http.createServer(app);
   server.on('error', (e) => {
     if (e.code === 'EADDRINUSE') {
-      console.error(`端口 ${config.port} 已被占用，请用 PANEL_PORT 换一个端口`);
+      console.error(`端口 ${config.port} 已被占用，请用 ${config.observe ? "RELAY_PORT" : "PANEL_PORT"} 换一个端口`);
     } else if (e.code === 'EACCES') {
       console.error(`没有权限监听 ${config.host}:${config.port}。` + (process.platform === 'win32' ? '该端口可能在 Windows 保留端口段内（netsh interface ipv4 show excludedportrange protocol=tcp 查看），请用 PANEL_PORT 换一个端口' : '1024 以下端口需要 root 权限'));
     } else {
@@ -79,11 +79,10 @@ async function main() {
     process.exit(1);
   });
   server.listen(config.port, config.host, () => {
-    console.log(`IPsec Panel 已启动: ${tls ? 'https' : 'http'}://${config.host}:${config.port}${config.mock ? '  [MOCK 模式]' : ''}`);
+    console.log(`IPsec Panel 已启动: ${tls ? 'https' : 'http'}://${config.host}:${server.address().port}${config.mock ? '  [MOCK 模式]' : ''}`);
   });
 
-  // 等 charon 就绪后把数据库里的配置加载进去（charon 重启、机器重启后都能自动恢复）
-  (async () => {
+  async function syncAndMonitor() {
     const ready = await strongswan.waitReady(60000);
     if (!ready) console.error('等待 strongSwan VICI 超时，稍后可在面板里点击“重新加载”');
     try {
@@ -92,7 +91,9 @@ async function main() {
       console.error('初始加载配置失败:', e.message);
     }
     monitor.start();
-  })();
+  }
+  if (config.observe) monitor.start();
+  else void syncAndMonitor();
 
   const shutdown = () => {
     monitor.stop();

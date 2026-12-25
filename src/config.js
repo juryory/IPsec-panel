@@ -6,7 +6,8 @@ const path = require('node:path');
 
 // 支持项目根目录下的 .env（宝塔 Node 项目等无法方便设置环境变量的场景）；已存在的环境变量优先
 const envFile = path.join(__dirname, '..', '.env');
-if (fs.existsSync(envFile)) {
+const observe = process.argv.includes('--observe');
+if (!observe && fs.existsSync(envFile)) {
   try {
     process.loadEnvFile(envFile);
   } catch (e) {
@@ -23,18 +24,25 @@ function bool(v, def) {
   return ['1', 'true', 'yes', 'on'].includes(String(v).toLowerCase());
 }
 
-const dataDir = env.DATA_DIR || defaultData;
+const dataDir = observe
+  ? path.resolve(env.RELAY_DATA_DIR || path.join(require('node:os').homedir(), '.local', 'share', 'relay-observer'))
+  : env.DATA_DIR || defaultData;
+
+if (observe && path.resolve(env.DATA_DIR || defaultData) === dataDir) {
+  throw new Error('RELAY_DATA_DIR 必须与原面板数据目录分开');
+}
 
 module.exports = {
   mock,
-  host: env.PANEL_HOST || '127.0.0.1',
+  observe,
+  host: observe ? '127.0.0.1' : env.PANEL_HOST || '127.0.0.1',
   // 开发模式默认 18088：Windows 上 8088 常落在 Hyper-V/WinNAT 保留端口段内，监听会报 EACCES
-  port: parseInt(env.PANEL_PORT || (mock ? '18088' : '8088'), 10),
+  port: observe ? Number(env.RELAY_PORT || '18089') : parseInt(env.PANEL_PORT || (mock ? '18088' : '8088'), 10),
   // off: 纯 HTTP（放在 Nginx 反代后面）；auto: 自签 HTTPS；custom: 使用 PANEL_TLS_CERT / PANEL_TLS_KEY
-  tls: env.PANEL_TLS || 'off',
+  tls: observe ? 'off' : env.PANEL_TLS || 'off',
   tlsCert: env.PANEL_TLS_CERT || '',
   tlsKey: env.PANEL_TLS_KEY || '',
-  trustProxy: bool(env.TRUST_PROXY, false),
+  trustProxy: !observe && bool(env.TRUST_PROXY, false),
 
   dataDir,
   dbPath: path.join(dataDir, 'panel.db'),
@@ -48,10 +56,11 @@ module.exports = {
   journalUnit: env.JOURNAL_UNIT || 'strongswan',
   opensslBin: env.OPENSSL_BIN || 'openssl',
 
-  manageNetwork: bool(env.MANAGE_NETWORK, true),
+  openvpnStatus: env.OPENVPN_STATUS_FILE || '',
+  manageNetwork: !observe && bool(env.MANAGE_NETWORK, true),
   hubInterface: env.HUB_INTERFACE || 'ipsp0',
   pollInterval: Math.max(10, parseInt(env.POLL_INTERVAL || '30', 10)),
 
-  adminUser: env.ADMIN_USER || 'admin',
-  adminPassword: env.ADMIN_PASSWORD || '',
+  adminUser: observe ? (env.RELAY_ADMIN_USER || 'admin') : env.ADMIN_USER || 'admin',
+  adminPassword: observe ? (env.RELAY_ADMIN_PASSWORD || '') : env.ADMIN_PASSWORD || '',
 };

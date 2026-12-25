@@ -63,7 +63,7 @@ function onlineMap() {
 // ---------- 登录 ----------
 router.post('/login', (req, res) => {
   const { username, password } = req.body || {};
-  res.json(auth.login(req, res, String(username || ''), String(password || '')));
+  res.json({ ...auth.login(req, res, String(username || ''), String(password || '')), observe: config.observe });
 });
 
 router.post('/logout', (req, res) => {
@@ -73,10 +73,14 @@ router.post('/logout', (req, res) => {
 
 router.get('/session', (req, res) => {
   const s = auth.currentSession(req);
-  res.json({ loggedIn: !!s, username: s ? auth.adminName() : null, mock: config.mock });
+  res.json({ loggedIn: !!s, observe: config.observe, username: s ? auth.adminName() : null, mock: config.mock });
 });
 
 router.use(auth.requireAuth);
+router.use('/relay', require('./relay-api'));
+if (config.observe) {
+  router.use((_req, res) => res.status(403).json({ error: '观察模式已关闭原面板管理接口' }));
+}
 
 // ---------- 概览 ----------
 router.get('/overview', async (req, res) => {

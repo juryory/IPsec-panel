@@ -7,7 +7,7 @@ const config = require('./config');
 const { q, logEvent } = require('./db');
 const { now, randomPassword, HttpError } = require('./util');
 
-const COOKIE = 'ipsp_sid';
+const COOKIE = config.observe ? 'relay_observer_sid' : 'ipsp_sid';
 const SESSION_TTL = 12 * 3600;
 const MAX_FAILS = 5;
 const FAIL_WINDOW = 600;

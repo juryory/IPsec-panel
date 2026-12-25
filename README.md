@@ -1,6 +1,6 @@
 # IPsec Panel
 
-> **新分支 · [Relay 双协议组网预览](docs/relay.md)**　打开 `public/relay/index.html` 可直接查看交互稿。独立规划器支持 ER3208G3-X 的 IKEv2 与自协商。以下内容为原面板的运行说明，试用预览无需安装生产服务。
+> **[Relay 双协议控制台与迁移说明](docs/relay.md)**　直接打开 `public/relay/index.html` 体验模拟组网。使用 `npm run observe` 独立查看连接和保存草案。下文是原管理服务的安装方法，观察现网无需运行安装脚本。
 
 基于 **strongSwan** 的 IPsec 管理面板，专为「公司用 H3C 路由器、但没有公网 IP」的场景设计：
 在一台有公网 IP 的云服务器上部署面板，让各地 H3C 主动连上来，员工在外面也能通过云端访问公司内网。

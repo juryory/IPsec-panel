@@ -164,6 +164,12 @@ function start() {
   tick();
   timers.push(setInterval(tick, config.pollInterval * 1000));
   housekeeping();
+  if (config.observe) {
+    timers.push(setInterval(() => {
+      try { housekeeping(); } catch (e) { console.error(e.message); }
+    }, 3600 * 1000));
+    return; // No daily sync or charon log rotation in the observer process.
+  }
   timers.push(
     setInterval(() => {
       try {
