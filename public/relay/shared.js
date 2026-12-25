@@ -44,22 +44,32 @@ function planner() {
   const check = (n, l) =>
     `<label class="tick full"><input type="checkbox" name="${n}" ${(n === 'owner' ? values.owner === 'released' : values[n]) ? 'checked' : ''}>${l}</label>`;
   return `<div class="notice">ER3208G3-X · 预览和保存草案不会下发配置。云端部署后，仍需在 H3C 管理页填写参数。</div>
- <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${button('mode:cutover', '正式切换', '', values.mode==='cutover' ? 'on' : '')}</div></div>
- ${values.mode==='parallel'?'<div class="notice">并行接入 · 仅新地址池经 WAN1。原服务器和旧旁路由保持运行。</div>':''}
+ <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${typeof snapshot !== 'undefined' && snapshot?.updates ? button('mode:parallel', '并行接入', '', values.mode === 'parallel' ? 'on' : '') : ''}${button('mode:cutover', '正式切换', '', values.mode === 'cutover' ? 'on' : '')}</div></div>
+ ${values.mode === 'parallel' ? '<div class="notice">并行接入 · 仅新地址池经 WAN1。原服务器和旧旁路由保持运行。</div>' : ''}
  <form class="fields grid" id="params" style="margin-top:18px">
  <div class="full">${f('host', '云端公网 IP 或域名')}</div>
  ${f('siteId', '本端 FQDN')}${f('hubId', '云端 FQDN')}
  ${f('office', '办公网 · WAN1 隧道')}${f('studio', '演播室 · WAN2 直连')}
  ${f('pool', 'OpenVPN 地址池')}${f('home', '家庭网络')}
- <div class="full">${f('legacyHost', '旧旁路由 IP（可选，用于排除测试地址）')}</div>
+ <div class="full">${f('legacyHost', values.mode === 'parallel' ? '旧旁路由 IP（排除访问）' : '旧旁路由 IP（可选，用于排除测试地址）')}</div>
  <label class="full">家庭接入模式<select name="homeMode"><option value="routed">路由模式 · 保留家庭源地址</option><option value="nat" ${values.homeMode === 'nat' ? 'selected' : ''}>NAT 模式 · 使用隧道地址</option></select></label>
  ${
    pilot
      ? f('pilotHost', '独立测试主机 IP') +
        f('probe', '云端测试 IP') +
        check('isolation', '已核实测试主机专用，云端路由与生产隔离')
-     : check('owner',values.mode==='parallel'?'已核实旧服务器独立运行，旧池回程保留，新池经 H3C':'已解除旧 OpenVPN 对办公网的接管并核对回程') +
-       check('acl', '已验证转发、NAT 豁免及未授权访问拦截')
+     : check(
+         'owner',
+         values.mode === 'parallel'
+           ? '已核实旧服务器独立运行，旧池回程保留，新池经 H3C'
+           : '已解除旧 OpenVPN 对办公网的接管并核对回程',
+       ) +
+       check(
+         'acl',
+         values.mode === 'parallel'
+           ? '已核对转发、NAT 豁免和授权清单，部署后将验证未授权访问被拒绝'
+           : '已验证转发、NAT 豁免及未授权访问拦截',
+       )
  }
  </form></section>
  <section class="panel pad"><h2>配置预览</h2><div class="planout"><div class="switch">${['H3C 指南', '云端草案', '路由路径'].map((t, i) => button('tab:' + i, t, '', i === tab ? 'on' : '')).join('')}</div></div><div id="result"></div></section></div>`;
@@ -131,8 +141,10 @@ function handlePlanAction(k, id) {
   switch (k) {
     case 'mode':
       if (id !== values.mode) {
-        if (typeof GatewayUI!=='undefined'&&(values.mode==='parallel'||id==='parallel'))GatewayUI.load(null);
+        if (typeof GatewayUI !== 'undefined' && (values.mode === 'parallel' || id === 'parallel'))
+          GatewayUI.load(null);
         values.mode = id;
+        if (id === 'parallel') values.homeMode = 'nat';
         values.owner = 'legacy';
         values.isolation = false;
         values.acl = false;
@@ -186,7 +198,11 @@ async function importPlan(file) {
     const input = backup ? raw.values : raw;
     const access = backup ? raw.access : null;
     if (access != null) {
-      if (typeof GatewayUI === 'undefined' || !snapshot?.managed || !['cutover','parallel'].includes(input?.mode))
+      if (
+        typeof GatewayUI === 'undefined' ||
+        !snapshot?.managed ||
+        !['cutover', 'parallel'].includes(input?.mode)
+      )
         throw Error('此备份含正式授权，请在已部署的管理面板导入。');
       if (
         typeof access.interface !== 'string' ||
@@ -198,7 +214,7 @@ async function importPlan(file) {
             !r ||
             typeof r.from !== 'string' ||
             typeof r.to !== 'string' ||
-            !['tcp', 'udp', 'icmp','all'].includes(r.protocol) ||
+            !['tcp', 'udp', 'icmp', 'all'].includes(r.protocol) ||
             !(r.port === null || Number.isInteger(r.port)),
         )
       )

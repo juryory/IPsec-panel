@@ -114,7 +114,7 @@
     }
     if (v.mode==='cutover' && v.owner!=='released') blocks.push('旧 OpenVPN 仍承载办公网。先核对云端 route / iroute、推送路由及 H3C 回程，避免双重接管。');
     if (pilot && !v.isolation) blocks.push('确认测试环境与生产路由隔离，测试主机没有被现网使用。');
-    if (!pilot && !v.acl) blocks.push('核对双向路由、转发、NAT 豁免和访问控制，验证未授权访问确实被拒绝。');
+    if (!pilot && !v.acl) blocks.push(v.mode==='parallel'?'核对新池回程、转发、NAT 豁免和授权清单。':'核对双向路由、转发、NAT 豁免和访问控制，验证未授权访问确实被拒绝。');
     const site={name:pilot?'Office-Test':'Office', wan:'WAN1',host:v.host,
       siteId:v.siteId,hubId:v.hubId,local:pilot?[v.pilotHost?v.pilotHost+'/32':'待指定 /32']:[v.office],
       remote:pilot?[v.probe+'/32']:[v.pool,...(v.homeMode==='routed'?[v.home]:[])]};

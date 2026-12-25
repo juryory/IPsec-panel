@@ -53,12 +53,31 @@ const GatewayUI = (() => {
       '" autocomplete="off"></label>';
     return (
       '<div class="gw-rule">' +
-      (values.mode==='parallel'?'<label>成员<select data-n="'+i+'" data-k="from"><option value="">请选择成员</option>'+[...new Set([...(options.members||[]).map(m=>m.ip),r.from].filter(Boolean))].map(ip=>'<option value="'+h(ip)+'" '+(ip===r.from?'selected':'')+'>'+h(options.members?.find(m=>m.ip===ip)?.name||'待核实')+' · '+h(ip)+'</option>').join('')+'</select></label>':text('from', '来源 IP', r.from)) +
-      text('to', values.mode==='parallel'?'设备 IP 或办公网段':'办公设备 IP', r.to) +
+      (values.mode === 'parallel'
+        ? '<label>成员<select data-n="' +
+          i +
+          '" data-k="from"><option value="">请选择成员</option>' +
+          [...new Set([...(options.members || []).map((m) => m.ip), r.from].filter(Boolean))]
+            .map(
+              (ip) =>
+                '<option value="' +
+                h(ip) +
+                '" ' +
+                (ip === r.from ? 'selected' : '') +
+                '>' +
+                h(options.members?.find((m) => m.ip === ip)?.name || '待核实') +
+                ' · ' +
+                h(ip) +
+                '</option>',
+            )
+            .join('') +
+          '</select></label>'
+        : text('from', '来源 IP', r.from)) +
+      text('to', values.mode === 'parallel' ? '设备 IP 或办公网段' : '办公设备 IP', r.to) +
       '<label>协议<select data-n="' +
       i +
       '" data-k="protocol">' +
-      (values.mode==='parallel'?['tcp','udp','icmp','all']:['tcp', 'udp', 'icmp'])
+      (values.mode === 'parallel' ? ['tcp', 'udp', 'icmp', 'all'] : ['tcp', 'udp', 'icmp'])
         .map(
           (v) =>
             '<option value="' +
@@ -71,7 +90,11 @@ const GatewayUI = (() => {
         )
         .join('') +
       '</select></label>' +
-      (r.protocol==='all'?'<small>全部端口</small>':r.protocol === 'icmp' ? '<small>回显</small>' : text('port', '端口', r.port ?? '', 'number')) +
+      (r.protocol === 'all'
+        ? '<small>全部端口</small>'
+        : r.protocol === 'icmp'
+          ? '<small>回显</small>'
+          : text('port', '端口', r.port ?? '', 'number')) +
       ib('gw:remove-' + i, '删除授权', 'close') +
       '</div>'
     );
@@ -103,17 +126,22 @@ const GatewayUI = (() => {
       '<div class="spread"><h3>远程访问授权</h3>' +
       op('sources', '刷新来源', 'refresh') +
       '</div>' +
-      (values.mode==='parallel'?'<p>新服务 · tun66。目标可填单台设备，或填 '+h(values.office)+' 授权整段。ALL 允许全部协议，旧旁路由始终排除。未授权流量默认拒绝。</p><small id="gw-source-note">'+h(options.ovNote||'正在获取成员…')+'</small>':
-      '<p>仅允许指定来源访问单台办公设备。未匹配的转发将被拒绝。</p>' +
-      '<div class="grid fields">' +
-      field('interface', 'OpenVPN 接口', options.interfaces) +
-      field('statusFile', '已检测的状态文件', options.files) +
-      '</div>' +
-      '<small id="gw-source-note">' +
-      (!options.interfaces.length || !options.files.length
-        ? '等待同机 OpenVPN 接口和有效的状态文件。'
-        : '已发现可用来源。') +
-      '</small>') +
+      (values.mode === 'parallel'
+        ? '<p>新服务 · tun66。目标可填单台设备，或填 ' +
+          h(values.office) +
+          ' 授权整段。ALL 允许全部协议，旧旁路由始终排除。未授权流量默认拒绝。</p><small id="gw-source-note">' +
+          h(options.ovNote || '正在获取成员…') +
+          '</small>'
+        : '<p>仅允许指定来源访问单台办公设备。未匹配的转发将被拒绝。</p>' +
+          '<div class="grid fields">' +
+          field('interface', 'OpenVPN 接口', options.interfaces) +
+          field('statusFile', '已检测的状态文件', options.files) +
+          '</div>' +
+          '<small id="gw-source-note">' +
+          (!options.interfaces.length || !options.files.length
+            ? '等待同机 OpenVPN 接口和有效的状态文件。'
+            : '已发现可用来源。') +
+          '</small>') +
       acl.rules.map(ruleRow).join('') +
       strip(op('add', '增加授权', 'plus'));
     root.oninput = (e) => {
@@ -146,11 +174,18 @@ const GatewayUI = (() => {
     const root = $('gw-acl');
     if (!root) return;
     try {
-      if(values.mode==='parallel'){
-        const ov=await send('ovStatus');
-        if(root!==$('gw-acl'))return;
-        options={interfaces:[],files:[],members:(ov.members||[]).filter(m=>!m.revoked),ovNote:ov.running?'已读取内置 OpenVPN，实际地址池 '+ov.config.pool:'请先启动内置 OpenVPN。'};
-        Object.assign(acl,ov.source);
+      if (values.mode === 'parallel') {
+        const ov = await send('ovStatus');
+        if (root !== $('gw-acl')) return;
+        options = {
+          interfaces: [],
+          files: [],
+          members: (ov.members || []).filter((m) => !m.revoked),
+          ovNote: ov.running
+            ? '已读取内置 OpenVPN，实际地址池 ' + ov.config.pool
+            : '请先启动内置 OpenVPN。',
+        };
+        Object.assign(acl, ov.source);
         drawAccess();
         return;
       }
@@ -187,7 +222,10 @@ const GatewayUI = (() => {
     const v = config.values;
     return (
       kv([
-        ['接入模式', v.mode === 'pilot' ? '隔离测试' :v.mode==='parallel'?'并行接入':'正式切换'],
+        [
+          '接入模式',
+          v.mode === 'pilot' ? '隔离测试' : v.mode === 'parallel' ? '并行接入' : '正式切换',
+        ],
         ['云端对端', v.host],
         ['网关出口', 'WAN1 · IKEv2'],
         ['办公侧', v.mode === 'pilot' ? v.pilotHost + '/32' : v.office],
@@ -408,7 +446,8 @@ const GatewayUI = (() => {
     if (n !== checkNo || view !== 'plan') return;
     if (before.active) {
       $('checks').innerHTML =
-        note('已有活动配置。请在维护窗口先停用网关，再部署新配置。') + go('gateway', '进入网关管理');
+        note('已有活动配置。请在维护窗口先停用网关，再部署新配置。') +
+        go('gateway', '进入网关管理');
       return;
     }
     const check = await send('check', { ...payload, target: before.target });
@@ -421,7 +460,7 @@ const GatewayUI = (() => {
           check.version +
           '。确认有效期 5 分钟。部署会加载云端连接和防火墙规则。',
       ) +
-        (check.warning?error(check.warning):'')+
+        (check.warning ? error(check.warning) : '') +
         (check.reuse
           ? note('正式站点参数未变，保留 H3C 策略名称和原 PSK。')
           : before.paused
@@ -489,7 +528,9 @@ const GatewayUI = (() => {
           config.steps
             .map((step, i) => '<h3>' + (i + 1) + ' · ' + h(step.title) + '</h3>' + kv(step.rows))
             .join('') +
-          (info.active && info.target.endsWith(':ready') ? strip(op('psk', '查看 PSK', 'access')) : ''),
+          (info.active && info.target.endsWith(':ready')
+            ? strip(op('psk', '查看 PSK', 'access'))
+            : ''),
       );
       return;
     }

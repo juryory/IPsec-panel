@@ -3,7 +3,7 @@
 const pages = {
   overview: '网络概览',
   gateway: '网关管理',
-  openvpn:'OpenVPN 服务',
+  openvpn: 'OpenVPN 服务',
   sites: '站点与会话',
   users: '远程成员',
   plan: '接入配置',
@@ -20,7 +20,12 @@ const statusNames = {
   installed: '隧道已建立',
   residual: '停用后仍有隧道',
 };
-const sources = { disabled: '尚未配置', unavailable: '读取失败', stale: '快照已过期', ready: '已读取' };
+const sources = {
+  disabled: '尚未配置',
+  unavailable: '读取失败',
+  stale: '快照已过期',
+  ready: '已读取',
+};
 let view = 'overview',
   snapshot = null,
   values = { ...HybridVPN.defaults },
@@ -77,7 +82,8 @@ function allowedPage(k) {
   return (
     Object.hasOwn(pages, k) &&
     (k !== 'plan' || snapshot.role === 'admin') &&
-    (k !== 'gateway' || snapshot.managed) && (k!=='openvpn'||snapshot.updates) &&
+    (k !== 'gateway' || snapshot.managed) &&
+    (k !== 'openvpn' || snapshot.updates) &&
     (k !== 'updates' || snapshot.updates)
   );
 }
@@ -95,7 +101,7 @@ function menuLive() {
           '" href="#' +
           k +
           '">' +
-          icon(k === 'gateway'||k==='openvpn' ? 'server' : k === 'updates' ? 'refresh' : k) +
+          icon(k === 'gateway' || k === 'openvpn' ? 'server' : k === 'updates' ? 'refresh' : k) +
           v +
           '</a>',
       )
@@ -169,7 +175,7 @@ function sessions(o) {
 }
 function liveBody() {
   const { ipsec, openvpn, day, events } = snapshot;
-  if(view==='openvpn')return '<div id="ov-main">'+empty('正在检查 OpenVPN 服务…')+'</div>';
+  if (view === 'openvpn') return '<div id="ov-main">' + empty('正在检查 OpenVPN 服务…') + '</div>';
   if (view === 'updates') return '<div id="version-manager">' + empty('正在读取版本…') + '</div>';
   if (view === 'gateway') return '<div id="gw-detail">' + empty('正在读取网关…') + '</div>';
   if (view === 'sites')
@@ -199,7 +205,9 @@ function liveBody() {
                 u.online === null ? '未知' : badge(u.online),
               ]),
             )
-          : empty(ipsec.fresh ? '暂无已登记或已发现的成员。' : 'IPsec 采集不可用，无法确定成员状态。'),
+          : empty(
+              ipsec.fresh ? '暂无已登记或已发现的成员。' : 'IPsec 采集不可用，无法确定成员状态。',
+            ),
       ) + sessions(openvpn)
     );
   if (view === 'logs')
@@ -228,7 +236,9 @@ function liveBody() {
     [
       'sites',
       'IPsec 已建隧道',
-      ipsec.fresh ? ipsec.sites.filter((s) => ['installed', 'observed'].includes(s.status)).length : '—',
+      ipsec.fresh
+        ? ipsec.sites.filter((s) => ['installed', 'observed'].includes(s.status)).length
+        : '—',
     ],
     ['users', 'OpenVPN 会话', openvpn.state === 'ready' ? openvpn.sessions.length : '—'],
     ['down', 'IPsec 24h 接收', bytes(day.rx)],
@@ -295,7 +305,7 @@ function render() {
     liveBody() +
     '</div>';
   UpdateUI.mount();
-  if(view==='openvpn')OpenVPN.mount();
+  if (view === 'openvpn') OpenVPN.mount();
   if (view === 'gateway') GatewayUI.fetchStatus();
   if (view === 'plan') {
     bindPlan();
@@ -354,7 +364,7 @@ function gatewayCard(g) {
       empty(g.state === 'idle' ? '未载入网关配置。' : '采集快照失效，请在网关管理中运行诊断。'),
     );
   return box(
-    g.mode === 'pilot' ? 'H3C 隔离联调' :g.mode==='parallel'?'H3C 并行接入': 'H3C 办公网接入',
+    g.mode === 'pilot' ? 'H3C 隔离联调' : g.mode === 'parallel' ? 'H3C 并行接入' : 'H3C 办公网接入',
     '<div class="pad">' +
       kv([
         ['连接与密钥', g.loaded ? '已加载' : '未完整加载'],
@@ -422,7 +432,7 @@ async function accounts() {
 }
 async function run(act) {
   const [k, id] = act.split(':');
-  if(k==='ov')return OpenVPN.run(id,act.split(':')[2]).catch(e=>toast(e.message));
+  if (k === 'ov') return OpenVPN.run(id, act.split(':')[2]).catch((e) => toast(e.message));
   if (k === 'gw') return GatewayUI.run(id);
   if (k === 'update') return UpdateUI.run(id);
   if (k === 'logout') {
@@ -538,6 +548,7 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload();
 });
 setInterval(() => {
-  if (!document.hidden && !drawers.open && view !== 'plan' && view !== 'updates' && loaded) refresh();
+  if (!document.hidden && !drawers.open && view !== 'plan' && view !== 'updates' && loaded)
+    refresh();
 }, 30000);
 refresh();

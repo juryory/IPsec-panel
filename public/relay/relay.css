@@ -1316,3 +1316,6 @@ dialog.big .canvas {
 #ov-feedback{color:var(--brand)}
 #ov-main .gw-actions{flex-wrap:wrap}
 @media(max-width:940px){.ov-grid{grid-template-columns:minmax(0,1fr)}}
+.config .spread:has(.switch){flex-wrap:wrap}
+.config .switch{flex-wrap:wrap}
+.ov-steps{margin:12px 24px 18px;padding-left:16px;font-size:.9rem;line-height:1.9}

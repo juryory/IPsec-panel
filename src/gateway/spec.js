@@ -29,7 +29,8 @@ function compile(input, access = null) {
 
 function validateAccess(p, access) {
   const v = p.input;
-  if((v.mode==='parallel')!==require('../ov/model').managed(access))throw Error('并行模式仅允许内置 OpenVPN 接口。');
+  if ((v.mode === 'parallel') !== require('../ov/model').managed(access))
+    throw Error('并行模式仅允许内置 OpenVPN 接口。');
   exact(access, ['interface', 'statusFile', 'rules']);
   if (
     typeof access.interface !== 'string' ||
@@ -51,14 +52,16 @@ function validateAccess(p, access) {
       parseCidr(s).network < parseCidr(n).broadcast;
     if (
       !p.site.remote.some((n) => host(r.from, n)) ||
-      !(host(r.to, v.office) || (v.mode==='parallel'&&r.to===v.office)) ||
+      !(host(r.to, v.office) || (v.mode === 'parallel' && r.to === v.office)) ||
       r.to === v.legacyHost ||
-      !(r.protocol==='all'&&v.mode==='parallel'? r.port===null :r.protocol === 'icmp'
+      !(r.protocol === 'all' && v.mode === 'parallel'
         ? r.port === null
-        : ['tcp', 'udp'].includes(r.protocol) &&
-          Number.isInteger(r.port) &&
-          r.port >= 1 &&
-          r.port <= 65535)
+        : r.protocol === 'icmp'
+          ? r.port === null
+          : ['tcp', 'udp'].includes(r.protocol) &&
+            Number.isInteger(r.port) &&
+            r.port >= 1 &&
+            r.port <= 65535)
     )
       throw Error('授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。');
   }
@@ -110,7 +113,8 @@ function routeConflicts(p, routes, owned = false) {
     if (!r.dst || r.dst === 'default' || r.dst === '0.0.0.0/0') continue;
     const net = parseCidr(r.dst);
     if (!net) throw Error('无法识别系统路由目标。');
-    if (owned && r.dev === 'lo' && r.type === 'local' && net.cidr === p.input.probe + '/32') continue;
+    if (owned && r.dev === 'lo' && r.type === 'local' && net.cidr === p.input.probe + '/32')
+      continue;
     if (check.some((c) => cidrOverlap(net, c)))
       conflicts.push(r.dst + ' (' + (r.dev || r.type || 'unknown') + ')');
   }
@@ -143,12 +147,17 @@ function rules(p, id) {
     add('FORWARD', toTest, 'DROP');
   } else {
     const tun = p.access.interface;
-    if (p.input.mode==='parallel'&&p.input.legacyHost){
-      add('FORWARD','-i '+tun+' -d '+p.input.legacyHost,'DROP');
-      add('FORWARD','-o '+tun+' -s '+p.input.legacyHost,'DROP');
+    if (p.input.mode === 'parallel' && p.input.legacyHost) {
+      add('FORWARD', '-i ' + tun + ' -d ' + p.input.legacyHost, 'DROP');
+      add('FORWARD', '-o ' + tun + ' -s ' + p.input.legacyHost, 'DROP');
     }
     for (const a of p.access.rules) {
-      const ports = a.protocol==='all'?'':a.protocol === 'icmp' ? ' --icmp-type echo-request' : ' --dport ' + a.port;
+      const ports =
+        a.protocol === 'all'
+          ? ''
+          : a.protocol === 'icmp'
+            ? ' --icmp-type echo-request'
+            : ' --dport ' + a.port;
       const forward = '-i ' + tun + ' -s ' + a.from + ' -d ' + a.to + ' -p ' + a.protocol + ports;
       add('FORWARD', forward + ' ' + outgoing);
       const reverse =
@@ -160,18 +169,34 @@ function rules(p, id) {
         a.from +
         ' -p ' +
         a.protocol +
-        (a.protocol==='all'?'':a.protocol === 'icmp' ? ' --icmp-type echo-reply' : ' --sport ' + a.port);
+        (a.protocol === 'all'
+          ? ''
+          : a.protocol === 'icmp'
+            ? ' --icmp-type echo-reply'
+            : ' --sport ' + a.port);
       add('FORWARD', reverse + ' -m conntrack --ctstate ESTABLISHED ' + incoming);
     }
-    add('FORWARD', '-d ' + office, 'DROP');
-    add('FORWARD', '-s ' + office, 'DROP');
+    if (p.input.mode === 'parallel') {
+      // Scope denial to this new path. Other servers may still serve the same office.
+      add('FORWARD', '-i ' + tun + ' -d ' + office, 'DROP');
+      add('FORWARD', '-o ' + tun + ' -s ' + office, 'DROP');
+      add('FORWARD', '-s ' + office + ' ' + incoming, 'DROP');
+    } else {
+      add('FORWARD', '-d ' + office, 'DROP');
+      add('FORWARD', '-s ' + office, 'DROP');
+    }
     add('INPUT', '-s ' + office + ' ' + incoming, 'DROP');
     add('OUTPUT', '-d ' + office, 'DROP');
   }
   for (const net of p.site.remote) {
     add('POSTROUTING', '-s ' + net + ' -d ' + office + ' ' + outgoing, 'ACCEPT', 'nat');
     if (p.access)
-      add('POSTROUTING', '-s ' + office + ' -d ' + net + ' -o ' + p.access.interface, 'ACCEPT', 'nat');
+      add(
+        'POSTROUTING',
+        '-s ' + office + ' -d ' + net + ' -o ' + p.access.interface,
+        'ACCEPT',
+        'nat',
+      );
   }
   add('INPUT', '-p udp -m multiport --dports 500,4500');
   return list;

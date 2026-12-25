@@ -4,7 +4,10 @@ set -euo pipefail
 network=relay-lab-$$
 server=relay-server-$$
 client=relay-peer-$$
+stage=$(mktemp -d)
+chmod 755 "$stage"
 cleanup() {
+  rm -rf "$stage"
   docker rm -f "$client" "$server" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
 }
@@ -12,7 +15,18 @@ trap cleanup EXIT
 docker build -f docker/OpenVPN.Dockerfile -t relay-lab .
 docker network create --internal "$network"
 flags=(--network "$network" --device /dev/net/tun --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --security-opt no-new-privileges:true --tmpfs /tmp --tmpfs /run)
-docker run -d --name "$server" "${flags[@]}" --network-alias ov.lab --read-only --tmpfs /channel --tmpfs /vpn relay-lab node src/ov/service.js
+# Exercise the same release-volume launcher as the add-on for upgraded 3.1 installations.
+node - "$stage" <<'JS'
+const fs=require('node:fs'),r=require('./docker/release');
+const bytes=r.pack(),dir=process.argv[2], active={id:r.sha(bytes),version:r.version};
+r.install(dir,bytes,active);
+fs.writeFileSync(dir+'/state.json',JSON.stringify({active}));
+JS
+docker run -d --name "$server" "${flags[@]}" --network-alias ov.lab --read-only --tmpfs /channel --tmpfs /vpn -v "$stage:/releases:ro" relay-lab
+for i in {1..20}; do
+  if docker exec "$server" test -S /channel/ov/api.sock; then break; fi
+  sleep 1
+done
 docker run -d --name "$client" "${flags[@]}" relay-lab sleep 240
 rpc() {
   docker exec -i "$server" node -e '
@@ -43,6 +57,9 @@ fi
 docker exec "$client" ip -4 addr show dev tun0 | grep 10.66.0.8
 docker exec "$client" ip -4 route get 10.0.0.11 | grep tun0
 docker exec "$client" ping -c 3 -W 2 10.66.0.1
+# A connected device cannot access the server's other addresses through the tunnel.
+docker exec "$server" ip addr add 10.0.0.11/32 dev lo
+if docker exec "$client" ping -c 1 -W 1 10.0.0.11; then exit 1; fi
 rpc revoke 3 "{\"id\":\"$member\"}"
 sleep 9
 test "$(rpc status 0)" = offline

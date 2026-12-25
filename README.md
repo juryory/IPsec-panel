@@ -1,5 +1,7 @@
 # IPsec Panel
 
+> **[Relay 3.2 · 内置 OpenVPN 与双服务器并行迁移](docs/openvpn.md)**　已安装 3.1 可从版本管理升级，首次启用新服务需单独接入 TUN 容器。
+
 > **[Relay 3.1 · Docker Compose 部署和网页升级](docs/compose.md)**　默认 Compose 文件启动新版 Relay，支持独立 HTTPS 入口、宝塔代理与应用版本回退。
 >
 > **[systemd 部署与 H3C 联调](docs/cloud.md)**　首次安装时选择 HTTPS 入口，之后在网页内预检、部署、查看 H3C 参数、探测、调整授权和回退。另见 [离线规划与观察模式](docs/relay.md)。下文为原管理服务说明，请勿混装。

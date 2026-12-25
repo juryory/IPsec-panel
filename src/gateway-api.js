@@ -54,17 +54,17 @@ async function gatewayAction(req, res) {
   const actor = req.account.username;
   const sid = req.account.token_hash;
   const audit = (result) => {
-    const label=action==='ovAction'?commands[body.op]:labels[action];
-    if(label) logEvent('gateway',actor,label+' · '+result);
+    const label = action === 'ovAction' ? commands[body.op] : labels[action];
+    if (label) logEvent('gateway', actor, label + ' · ' + result);
   };
   for (const [key, entry] of pending) if (entry.until <= now()) pending.delete(key);
   const extra = sensitive.includes(action) ? ['password'] : [];
   let msg = { action };
-  if (['sources', 'inspect', 'doctor','ovStatus'].includes(action)) exact(body, []);
-  else if(action==='ovAction'){
-    exact(body,['op','revision','data','password']);
-    if(!Object.hasOwn(commands,body.op))throw bad('无效操作。');
-    msg={action,op:body.op,revision:body.revision,data:body.data};
+  if (['sources', 'inspect', 'doctor', 'ovStatus'].includes(action)) exact(body, []);
+  else if (action === 'ovAction') {
+    exact(body, ['op', 'revision', 'data', 'password']);
+    if (!Object.hasOwn(commands, body.op)) throw bad('无效操作。');
+    msg = { action, op: body.op, revision: body.revision, data: body.data };
   } else if (action === 'check') {
     exact(body, ['values', 'access', 'target', 'revision']);
     if (body.revision !== revision()) throw new HttpError(409, '草案版本已更新，请刷新。');
@@ -99,7 +99,8 @@ async function gatewayAction(req, res) {
       throw new HttpError(503, '管理通道未响应。请先刷新状态，避免重复操作。');
     }
     if (!result?.result) throw new HttpError(409, result?.error || '网关响应异常，请刷新状态。');
-    if (currentSession(req)?.token_hash !== sid) throw new HttpError(401, '会话已失效，请重新登录。');
+    if (currentSession(req)?.token_hash !== sid)
+      throw new HttpError(401, '会话已失效，请重新登录。');
     if (action === 'check') {
       const ticket = randomBytes(24).toString('hex');
       const until = now() + 300;
@@ -157,11 +158,19 @@ async function updateAction(req, res) {
   const note = action === 'install' ? '应用升级' : '版本回退';
   try {
     pending.clear();
-    if(action==='rollback'){
-      const probe=await bridge.call(config.gatewaySocket,{action:'inspect'});
-      const ov=await bridge.call(config.gatewaySocket,{action:'ovStatus'});
-      if(!probe.result||!ov.result||ov.result.enabled||[probe.result.active,probe.result.paused].some(c=>c?.values?.mode==='parallel'))
-        throw new HttpError(409,'旧版不识别并行配置。请先备份、停用并移除并行网关配置，停用新 OpenVPN。');
+    if (action === 'rollback') {
+      const probe = await bridge.call(config.gatewaySocket, { action: 'inspect' });
+      const ov = await bridge.call(config.gatewaySocket, { action: 'ovStatus' });
+      if (
+        !probe.result ||
+        !ov.result ||
+        ov.result.enabled ||
+        [probe.result.active, probe.result.paused].some((c) => c?.values?.mode === 'parallel')
+      )
+        throw new HttpError(
+          409,
+          '旧版不识别并行配置。请先备份、停用并移除并行网关配置，停用新 OpenVPN。',
+        );
     }
     const result = await versionRequest({ action, id: body.id, epoch: body.epoch });
     logEvent('gateway', req.account.username, note + ' · 已提交 ' + body.id.slice(0, 12));

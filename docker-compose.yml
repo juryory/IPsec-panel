@@ -79,7 +79,7 @@ services:
       dockerfile: docker/OpenVPN.Dockerfile
     profiles: [openvpn]
     depends_on:
-      relay-gateway: {condition: service_healthy}
+      relay-gateway: {condition: service_started}
     restart: unless-stopped
     init: true
     network_mode: host

@@ -24,13 +24,10 @@ class Linux {
     return !!found;
   }
   async preflight(p, restore = false) {
-    if(process.env.RELAY_ROLE==='gateway'&&!require('node:fs').existsSync('/sys/module/esp4')&&!require('node:fs').existsSync('/proc/net/esp4')){
-      // Built-in ESP implementations don't always have a sysfs module entry.
-      const modules=readFileSync('/proc/modules','utf8');
-      if(!/^esp4 /m.test(modules)&&!readFileSync('/proc/crypto','utf8').includes('esp4')) {
-        this.espWarning='未发现 esp4 已加载。请检查宿主机 ESP 支持和安全更新，禁止规则会导致仅 IKE 建立。';
-      }
-    }
+    this.espWarning =
+      process.env.RELAY_ROLE === 'gateway' && !require('node:fs').existsSync('/sys/module/esp4')
+        ? '尚未检测到 esp4 模块。内核可能已内置或按需加载。若仅建立 IKE，请检查宿主机安全更新与模块禁用规则。'
+        : null;
     const owned = await this.address(p);
     if (owned && !restore) throw Error('发现既有探测地址，拒绝接管。');
     const conflicts = routeConflicts(p, await this.ip('route', 'show', 'table', 'all'), owned);
@@ -71,7 +68,15 @@ class Linux {
       if (!(await this.ipt(r, '-C'))) await this.ipt(r, '-I');
     }
     if (!p.access && !(await this.address(p))) {
-      await this.cmd('ip', ['addr', 'add', p.input.probe + '/32', 'dev', 'lo', 'label', 'lo:relay']);
+      await this.cmd('ip', [
+        'addr',
+        'add',
+        p.input.probe + '/32',
+        'dev',
+        'lo',
+        'label',
+        'lo:relay',
+      ]);
     }
   }
   async verify(p, id) {
@@ -81,7 +86,15 @@ class Linux {
   }
   async remove(p, id) {
     if (!p.access && (await this.address(p)))
-      await this.cmd('ip', ['addr', 'del', p.input.probe + '/32', 'dev', 'lo', 'label', 'lo:relay']);
+      await this.cmd('ip', [
+        'addr',
+        'del',
+        p.input.probe + '/32',
+        'dev',
+        'lo',
+        'label',
+        'lo:relay',
+      ]);
     for (const r of rules(p, id)) {
       if (await this.ipt(r, '-C')) await this.ipt(r, '-D');
     }

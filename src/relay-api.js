@@ -53,11 +53,16 @@ router.get('/status', async (req, res) => {
   const openvpn = await sample();
   const state = loadState();
   const ipsec = inventory(state, monitor.snapshot(), now(), config.pollInterval);
-  const currentHealth=current()?.health;
-  if(currentHealth?.site&&ipsec.fresh){
-    const site=ipsec.sites.find(s=>s.name===currentHealth.site.name&&s.wan==='未登记');
-    if(site&&currentHealth.phase==='installed'){
-      Object.assign(site,{wan:'WAN1',status:'installed',covered:currentHealth.site.count,expected:currentHealth.site.count});
+  const currentHealth = current()?.health;
+  if (currentHealth?.site && ipsec.fresh) {
+    const site = ipsec.sites.find((s) => s.name === currentHealth.site.name && s.wan === '未登记');
+    if (site && currentHealth.phase === 'installed') {
+      Object.assign(site, {
+        wan: 'WAN1',
+        status: 'installed',
+        covered: currentHealth.site.count,
+        expected: currentHealth.site.count,
+      });
     }
   }
   const day = q.get('SELECT SUM(rx) rx,SUM(tx) tx FROM traffic WHERE bucket>=?', now() - 86400);

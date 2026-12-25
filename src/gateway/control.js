@@ -81,16 +81,18 @@ class Gateway {
   }
   async check(p, restore = false) {
     const existing = this.store.read();
-    if (existing && !restore) throw Error('已有网关记录。请在网关管理中核对当前状态，修改前先停用。');
+    if (existing && !restore)
+      throw Error('已有网关记录。请在网关管理中核对当前状态，修改前先停用。');
     const version = await this.request('version');
     const { conns, keys } = await this.inventory();
     if (conns.length || keys.length || (await this.request('list-sas', {}, 'list-sa')).length)
       throw Error('已存在 IPsec 连接或共享密钥，拒绝接管。');
-    if(restore&&p.input.mode==='parallel')await require('../ov/client').verify(this,p,false);
+    if (restore && p.input.mode === 'parallel')
+      await require('../ov/client').verify(this, p, false);
     await this.host.preflight(p, restore);
     return {
       version: version.version,
-      warning:this.host.espWarning||null,
+      warning: this.host.espWarning || null,
       mode: p.input.mode,
       cloud: p.site.remote,
       office: p.site.local,
@@ -111,7 +113,12 @@ class Gateway {
     try {
       await this.host.configure(p, rec.id);
       if (!(await this.host.verify(p, rec.id))) throw Error('探测地址或防火墙规则未生效。');
-      await this.request('load-shared', { id: s.key, type: 'IKE', data: rec.secret, owners: s.owners });
+      await this.request('load-shared', {
+        id: s.key,
+        type: 'IKE',
+        data: rec.secret,
+        owners: s.owners,
+      });
       await this.request('load-conn', { [s.name]: s.connection });
       const live = await this.inventory();
       if (!live.conns.includes(s.name) || !live.keys.includes(s.key))
@@ -129,7 +136,9 @@ class Gateway {
         await this.down();
         if (record) this.store.write(record);
       } catch {
-        throw Error(error.message + ' 自动清理未完成，记录已保留。恢复 VICI 后请在网关管理中完成清理。');
+        throw Error(
+          error.message + ' 自动清理未完成，记录已保留。恢复 VICI 后请在网关管理中完成清理。',
+        );
       }
       throw error;
     }
@@ -160,7 +169,11 @@ class Gateway {
     if ((await this.sas(s)).length)
       await this.request('terminate', { ike: s.name, force: 'yes', timeout: '3000' });
     const current = await this.inventory();
-    if (current.conns.includes(s.name) || current.keys.includes(s.key) || (await this.sas(s)).length)
+    if (
+      current.conns.includes(s.name) ||
+      current.keys.includes(s.key) ||
+      (await this.sas(s)).length
+    )
       throw Error('连接尚未完全卸载，请再次停用网关。');
     await this.host.remove(p, record.id);
     this.store.clear();
@@ -187,7 +200,12 @@ class Gateway {
   async test(action) {
     const { p, s } = this.active();
     const health = await this.status();
-    if (health.state !== 'ready' || !health.loaded || !health.network || health.phase !== 'installed')
+    if (
+      health.state !== 'ready' ||
+      !health.loaded ||
+      !health.network ||
+      health.phase !== 'installed'
+    )
       throw Error('未确认完整的隧道、选择器和防火墙，取消操作。');
     if (action === 'rekey') {
       await this.request('rekey', { child: s.child });

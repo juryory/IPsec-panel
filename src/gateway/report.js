@@ -18,7 +18,7 @@ async function report(gateway) {
     const counts = diagnose(p, record.id, sas);
     report.health = {
       state: record.phase,
-      site:{name:s.child,count:p.site.remote.length},
+      site: { name: s.child, count: p.site.remote.length },
       mode: p.input.mode,
       loaded: live.conns.includes(s.name) && live.keys.includes(s.key),
       network: await gateway.host.verify(p, record.id),
@@ -33,7 +33,8 @@ async function report(gateway) {
     }));
     if (p.access) report.openvpn = await readOpenVPN(p.access.statusFile, at);
   }
-  if(!report.openvpn&&fs.existsSync(require('../ov/model').source.statusFile))report.openvpn=await readOpenVPN(require('../ov/model').source.statusFile,at,15);
+  if (!report.openvpn && fs.existsSync(require('../ov/model').source.statusFile))
+    report.openvpn = await readOpenVPN(require('../ov/model').source.statusFile, at, 15);
   return report;
 }
 function readReport(file) {
