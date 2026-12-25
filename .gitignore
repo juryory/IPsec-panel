@@ -2,3 +2,9 @@ node_modules/
 data/
 *.log
 .env
+
+# Private local deployment inputs
+relay-admin*.json
+relay-plan*.json
+relay-access*.json
+swanctl.conf

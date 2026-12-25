@@ -13,7 +13,15 @@ router.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
-const sample = () => readOpenVPN(config.openvpnStatus, now());
+function current() {
+  if (!config.gatewayFile) return null;
+  try {
+    return require('./gateway/report').readReport(config.gatewayFile);
+  } catch {
+    return { health: { state: 'unavailable' } };
+  }
+}
+const sample = () => current()?.openvpn || readOpenVPN(config.openvpnStatus, now());
 function validated(input) {
   if (
     !input ||
@@ -35,13 +43,38 @@ function saved() {
     ? { revision: row.revision, saved: row.updated_at, values: JSON.parse(row.payload) }
     : { revision: 0, saved: null, values: null };
 }
-router.get('/status', async (_req, res) => {
+router.get('/status', async (req, res) => {
   const openvpn = await sample();
   const state = loadState();
   const ipsec = inventory(state, monitor.snapshot(), now(), config.pollInterval);
   const day = q.get('SELECT SUM(rx) rx,SUM(tx) tx FROM traffic WHERE bucket>=?', now() - 86400);
   const events = q.all('SELECT ts,type,entity FROM events ORDER BY id DESC LIMIT 25');
-  res.json({ mock: config.mock, observe: config.observe, ipsec, openvpn, day, events });
+  res.json({
+    gateway: current()?.health,
+    role: req.account.role,
+    username: req.account.username,
+    mock: config.mock,
+    observe: config.observe,
+    ipsec,
+    openvpn,
+    day,
+    events,
+  });
+});
+router.get('/accounts', (_req, res) =>
+  res.json(q.all('SELECT id,username,created_at FROM console_viewers ORDER BY id')),
+);
+router.post('/accounts', (req, res) => {
+  require('./auth').createViewer(req.body?.username, req.body?.password);
+  res.status(201).json({ ok: true });
+});
+router.delete('/accounts/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) throw bad('无效的账号编号');
+  if (!q.run('DELETE FROM console_viewers WHERE id=?', id).changes)
+    throw new HttpError(404, '用户不存在');
+  logEvent('admin', 'viewer:' + id, '移除只读用户并注销其会话');
+  res.json({ ok: true });
 });
 router.get('/plan', (_req, res) => res.json(saved()));
 router.post('/check', async (req, res) => {

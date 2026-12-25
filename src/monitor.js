@@ -62,6 +62,7 @@ function describeSa(sa) {
 }
 
 async function connections() {
+  if(config.gatewayFile)return require('./gateway/report').readReport(config.gatewayFile).sas.map(describeSa);
   return (await strongswan.listSas()).map(describeSa);
 }
 

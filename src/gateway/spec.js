@@ -1,0 +1,169 @@
+'use strict';
+// No panel database or privileged actions in the plan compiler.
+const { plan, defaults, profile } = require('../../public/relay/hybrid');
+const { parseCidr, isIPv4, cidrContainsIp, cidrOverlap } = require('../util');
+
+function exact(o, keys) {
+  if (
+    !o ||
+    typeof o !== 'object' ||
+    Array.isArray(o) ||
+    Object.keys(o).length !== keys.length ||
+    !keys.every((k) => Object.hasOwn(o, k))
+  ) {
+    throw Error('字段不完整或存在未知字段，请核对规划和访问清单。');
+  }
+}
+function compile(input, access = null) {
+  exact(input, Object.keys(defaults));
+  const p = plan(input);
+  if (p.blocks.length) throw Error(p.blocks.join(' '));
+  const v = p.input;
+  if (v.mode === 'pilot') {
+    if (access !== null) throw Error('隔离测试不能启用转发清单。');
+  } else {
+    exact(access, ['interface', 'statusFile', 'rules']);
+    if (
+      typeof access.interface !== 'string' ||
+      !/^tun[0-9]{1,5}$/.test(access.interface) ||
+      typeof access.statusFile !== 'string' ||
+      !/^\/[a-zA-Z0-9_./-]+$/.test(access.statusFile) ||
+      !Array.isArray(access.rules) ||
+      access.rules.length < 1 ||
+      access.rules.length > 64
+    )
+      throw Error('正式接入需要 tun 接口、OpenVPN 状态文件和 1 至 64 条授权。');
+    for (const r of access.rules) {
+      exact(r, ['from', 'to', 'protocol', 'port']);
+      const host = (s, n) =>
+        typeof s === 'string' &&
+        isIPv4(s) &&
+        cidrContainsIp(n, s) &&
+        parseCidr(s).network > parseCidr(n).network &&
+        parseCidr(s).network < parseCidr(n).broadcast;
+      if (
+        !p.site.remote.some((n) => host(r.from, n)) ||
+        !host(r.to, v.office) ||
+        r.to === v.legacyHost ||
+        !(r.protocol === 'icmp'
+          ? r.port === null
+          : ['tcp', 'udp'].includes(r.protocol) &&
+            Number.isInteger(r.port) &&
+            r.port >= 1 &&
+            r.port <= 65535)
+      )
+        throw Error('授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。');
+    }
+    if (
+      new Set(access.rules.map((r) => [r.from, r.to, r.protocol, r.port].join('/'))).size !==
+      access.rules.length
+    )
+      throw Error('授权重复。');
+  }
+  return { ...p, access };
+}
+
+function settings(p, id) {
+  if (!/^[a-f0-9]{12}$/.test(id)) throw Error('无效的实例编号。');
+  const name = 'site-Relay-' + id;
+  const child = 'Relay-' + id;
+  const { hubId, siteId, local, remote } = p.site;
+  const owners = ['@' + hubId, '@' + siteId];
+  const connection = {
+    version: '2',
+    local_addrs: ['%any'],
+    remote_addrs: ['%any'],
+    proposals: [profile.ike],
+    encap: 'yes',
+    mobike: 'no',
+    dpd_delay: '30s',
+    rekey_time: '23h',
+    over_time: '1h',
+    local: { auth: 'psk', id: owners[0] },
+    remote: { auth: 'psk', id: owners[1] },
+    children: {
+      [child]: {
+        mode: 'tunnel',
+        local_ts: remote,
+        remote_ts: local,
+        esp_proposals: [profile.esp],
+        start_action: 'none',
+        dpd_action: 'clear',
+        life_time: '1h',
+        rekey_time: '50m',
+      },
+    },
+  };
+  return { name, child, owners, key: 'relay-' + id, connection };
+}
+
+function routeConflicts(p, routes, owned = false) {
+  const check = p.site.local.concat(p.input.mode === 'pilot' ? p.site.remote : []);
+  const conflicts = [];
+  for (const r of routes) {
+    if (!r.dst || r.dst === 'default' || r.dst === '0.0.0.0/0') continue;
+    const net = parseCidr(r.dst);
+    if (!net) throw Error('无法识别系统路由目标。');
+    if (owned && r.dev === 'lo' && r.type === 'local' && net.cidr === p.input.probe + '/32') continue;
+    if (check.some((c) => cidrOverlap(net, c)))
+      conflicts.push(r.dst + ' (' + (r.dev || r.type || 'unknown') + ')');
+  }
+  return conflicts;
+}
+
+// Ordered from highest to lowest priority within each built-in chain. Install in reverse.
+// An ACCEPT for private traffic always requires an IPsec policy. No default-route edits.
+function rules(p, id) {
+  const list = [];
+  const add = (chain, match, action = 'ACCEPT', table = 'filter') =>
+    list.push({
+      chain,
+      table,
+      args: [...match.split(' '), '-m', 'comment', '--comment', 'relay-' + id, '-j', action],
+    });
+  const incoming = '-m policy --dir in --pol ipsec --mode tunnel';
+  const outgoing = '-m policy --dir out --pol ipsec --mode tunnel';
+  const office = p.site.local[0];
+
+  if (p.input.mode === 'pilot') {
+    const probe = p.site.remote[0];
+    const toCloud = '-s ' + office + ' -d ' + probe;
+    const toTest = '-s ' + probe + ' -d ' + office;
+    add('INPUT', toCloud + ' -p icmp ' + incoming);
+    add('INPUT', '-d ' + probe, 'DROP');
+    add('OUTPUT', toTest + ' -p icmp ' + outgoing);
+    add('OUTPUT', '-s ' + probe, 'DROP');
+    add('FORWARD', toCloud, 'DROP');
+    add('FORWARD', toTest, 'DROP');
+  } else {
+    const tun = p.access.interface;
+    for (const a of p.access.rules) {
+      const ports = a.protocol === 'icmp' ? ' --icmp-type echo-request' : ' --dport ' + a.port;
+      const forward = '-i ' + tun + ' -s ' + a.from + ' -d ' + a.to + ' -p ' + a.protocol + ports;
+      add('FORWARD', forward + ' ' + outgoing);
+      const reverse =
+        '-o ' +
+        tun +
+        ' -s ' +
+        a.to +
+        ' -d ' +
+        a.from +
+        ' -p ' +
+        a.protocol +
+        (a.protocol === 'icmp' ? ' --icmp-type echo-reply' : ' --sport ' + a.port);
+      add('FORWARD', reverse + ' -m conntrack --ctstate ESTABLISHED ' + incoming);
+    }
+    add('FORWARD', '-d ' + office, 'DROP');
+    add('FORWARD', '-s ' + office, 'DROP');
+    add('INPUT', '-s ' + office + ' ' + incoming, 'DROP');
+    add('OUTPUT', '-d ' + office, 'DROP');
+  }
+  for (const net of p.site.remote) {
+    add('POSTROUTING', '-s ' + net + ' -d ' + office + ' ' + outgoing, 'ACCEPT', 'nat');
+    if (p.access)
+      add('POSTROUTING', '-s ' + office + ' -d ' + net + ' -o ' + p.access.interface, 'ACCEPT', 'nat');
+  }
+  add('INPUT', '-p udp -m multiport --dports 500,4500');
+  return list;
+}
+module.exports = { compile, settings, routeConflicts, rules };

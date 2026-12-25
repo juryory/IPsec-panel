@@ -1,0 +1,106 @@
+'use strict';
+const { readFileSync } = require('node:fs');
+const { run, cidrOverlap } = require('../util');
+const { readOpenVPN } = require('../openvpn-status');
+const { routeConflicts, rules } = require('./spec');
+const { hints } = require('./health');
+
+class Linux {
+  constructor(exec = run) {
+    this.exec = exec;
+  }
+  async cmd(bin, args) {
+    return (await this.exec(bin, args, { timeout: 15000 })).stdout;
+  }
+  async ip(...args) {
+    return JSON.parse(await this.cmd('ip', ['-j', '-4', ...args]));
+  }
+  async address(p) {
+    if (p.access) return false;
+    const info = await this.ip('addr', 'show', 'dev', 'lo');
+    const found = info.flatMap((i) => i.addr_info).find((a) => a.local === p.input.probe);
+    if (found && (found.label !== 'lo:relay' || found.prefixlen !== 32))
+      throw Error('探测地址已被占用。');
+    return !!found;
+  }
+  async preflight(p, restore = false) {
+    const owned = await this.address(p);
+    if (owned && !restore) throw Error('发现既有探测地址，拒绝接管。');
+    const conflicts = routeConflicts(p, await this.ip('route', 'show', 'table', 'all'), owned);
+    if (conflicts.length) throw Error('与已有路由重叠，请在独立实例联调。' + conflicts.join(', '));
+    const policies = await this.cmd('ip', ['-4', 'xfrm', 'policy', 'list']);
+    if (/^\s*dir (in|out|fwd)\b/m.test(policies))
+      throw Error('发现其他 XFRM 策略，需要独立的 IPsec 网关。');
+    await this.cmd('iptables', ['-w', '5', '-S', 'INPUT']);
+    await this.cmd('iptables', ['-w', '5', '-t', 'nat', '-S', 'POSTROUTING']);
+    if (!p.access) return;
+    if (readFileSync('/proc/sys/net/ipv4/ip_forward', 'utf8').trim() !== '1')
+      throw Error('正式接入前需由管理员确认并启用 IPv4 转发。');
+    const a = p.access;
+    const ov = await readOpenVPN(a.statusFile, Math.floor(Date.now() / 1000));
+    if (ov.state !== 'ready') throw Error('正式接入需要有效的 OpenVPN 状态快照。');
+    if (ov.routes.some((r) => cidrOverlap(r.cidr, p.input.office)))
+      throw Error('OpenVPN 仍在报告办公网路由。');
+    const tun = await this.ip('addr', 'show', 'dev', a.interface);
+    if (!tun[0]?.flags?.includes('UP') || !tun[0]?.flags?.includes('POINTOPOINT'))
+      throw Error('OpenVPN 接口未就绪。');
+    for (const addr of new Set(a.rules.map((r) => r.from))) {
+      const route = await this.ip('route', 'get', addr);
+      if (route[0]?.dev !== a.interface) throw Error('授权源回程未经过指定 tun 接口。');
+    }
+  }
+  async ipt(r, op) {
+    const args = ['-w', '5', '-t', r.table, op, r.chain, ...(op === '-I' ? ['1'] : []), ...r.args];
+    try {
+      await this.cmd('iptables', args);
+      return true;
+    } catch (e) {
+      if (op === '-C' && e.code === 1) return false;
+      throw e;
+    }
+  }
+  async configure(p, id) {
+    for (const r of rules(p, id).reverse()) {
+      if (!(await this.ipt(r, '-C'))) await this.ipt(r, '-I');
+    }
+    if (!p.access && !(await this.address(p))) {
+      await this.cmd('ip', ['addr', 'add', p.input.probe + '/32', 'dev', 'lo', 'label', 'lo:relay']);
+    }
+  }
+  async verify(p, id) {
+    if (!p.access && !(await this.address(p))) return false;
+    for (const r of rules(p, id)) if (!(await this.ipt(r, '-C'))) return false;
+    return true;
+  }
+  async remove(p, id) {
+    if (!p.access && (await this.address(p)))
+      await this.cmd('ip', ['addr', 'del', p.input.probe + '/32', 'dev', 'lo', 'label', 'lo:relay']);
+    for (const r of rules(p, id)) {
+      if (await this.ipt(r, '-C')) await this.ipt(r, '-D');
+    }
+  }
+  async probe(p) {
+    try {
+      await this.cmd('ping', ['-n', '-I', p.input.probe, '-c', '3', '-w', '6', p.input.pilotHost]);
+      return true;
+    } catch (e) {
+      if (e.code === 1) return false;
+      throw e;
+    }
+  }
+  async logs() {
+    const text = await this.cmd('journalctl', [
+      '-u',
+      'strongswan.service',
+      '--since',
+      '-15min',
+      '-n',
+      '300',
+      '--no-pager',
+      '-o',
+      'cat',
+    ]);
+    return hints(text);
+  }
+}
+module.exports = { Linux };

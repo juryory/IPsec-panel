@@ -2,7 +2,7 @@
 // strongSwan VICI 协议客户端（纯 JS 实现，无需 python/davici）
 // 协议说明: https://github.com/strongswan/strongswan/blob/master/src/libcharon/plugins/vici/README.md
 const net = require('node:net');
-const config = require('./config');
+
 
 const PKT = {
   CMD_REQUEST: 0,
@@ -138,9 +138,10 @@ function decodePacket(payload) {
 }
 
 // 发一条命令；streamEvent 用于 list-sas 这类流式命令（先注册事件，再收集事件直到命令响应）
-function call(command, message = {}, { streamEvent = null, timeout = 15000 } = {}) {
+function call(command, message = {}, { streamEvent = null, timeout = 15000, socket = require('./config').viciSocket } = {}) {
   return new Promise((resolve, reject) => {
-    const sock = net.createConnection(config.viciSocket);
+    const request = encodePacket(PKT.CMD_REQUEST, command, encodeMessage(message));
+    const sock = net.createConnection(socket);
     let buf = Buffer.alloc(0);
     const events = [];
     let stage = streamEvent ? 'register' : 'command';
@@ -158,22 +159,24 @@ function call(command, message = {}, { streamEvent = null, timeout = 15000 } = {
 
     sock.on('connect', () => {
       if (streamEvent) sock.write(encodePacket(PKT.EVENT_REGISTER, streamEvent));
-      else sock.write(encodePacket(PKT.CMD_REQUEST, command, encodeMessage(message)));
+      else sock.write(request);
     });
-    sock.on('error', (e) => finish(new Error(`无法连接 strongSwan VICI (${config.viciSocket}): ${e.message}`)));
+    sock.on('error', (e) => finish(new Error(`无法连接 strongSwan VICI (${socket}): ${e.message}`)));
     sock.on('close', () => finish(new Error('VICI 连接意外关闭')));
     sock.on('data', (chunk) => {
       buf = Buffer.concat([buf, chunk]);
       while (buf.length >= 4) {
         const len = buf.readUInt32BE(0);
+        if (!len || len > 16 * 1024 * 1024) return finish(new Error('VICI 数据帧长度无效'));
         if (buf.length < 4 + len) break;
-        const pkt = decodePacket(buf.subarray(4, 4 + len));
+        let pkt;
+        try { pkt = decodePacket(buf.subarray(4, 4 + len)); } catch (e) { return finish(e); }
         buf = buf.subarray(4 + len);
         try {
           if (stage === 'register') {
             if (pkt.type === PKT.EVENT_CONFIRM) {
               stage = 'command';
-              sock.write(encodePacket(PKT.CMD_REQUEST, command, encodeMessage(message)));
+              sock.write(request);
             } else if (pkt.type === PKT.EVENT_UNKNOWN) {
               return finish(new Error(`VICI 不支持事件 ${streamEvent}`));
             }

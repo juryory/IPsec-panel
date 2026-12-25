@@ -968,7 +968,7 @@ $('#login-form').addEventListener('submit', async (e) => {
   try {
     const r = await api('POST', '/login', f);
     e.target.reset();
-    if (r.observe) return location.replace('relay/console.html');
+    if (r.observe || r.role==='viewer') return location.replace('relay/console.html');
     showApp(r.username);
   } catch (err) {
     $('#login-error').textContent = err.message;
@@ -982,7 +982,7 @@ window.addEventListener('hashchange', () => {
 (async () => {
   try {
     const s = await api('GET', '/session');
-    if (s.loggedIn && s.observe) return location.replace('relay/console.html');
+    if (s.loggedIn && (s.observe || s.role==='viewer')) return location.replace('relay/console.html');
     if (s.loggedIn) showApp(s.username);
     else showLogin();
   } catch {

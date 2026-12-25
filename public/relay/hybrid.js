@@ -61,7 +61,7 @@
   function connection(p) {
     return [
       'connections {','  site-'+p.name+' {','    version = 2','    local_addrs = %any',
-      '    remote_addrs = %any','    proposals = '+profile.ike,'    dpd_delay = 30s',
+      '    remote_addrs = %any','    encap = yes','    mobike = no','    rekey_time = 23h','    over_time = 1h','    proposals = '+profile.ike,'    dpd_delay = 30s',
       '    local {','      auth = psk','      id = @'+p.hubId,'    }',
       '    remote {','      auth = psk','      id = @'+p.siteId,'    }',
       '    children {','      '+p.name+' {','        mode = tunnel',

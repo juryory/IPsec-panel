@@ -62,7 +62,9 @@ async function request(path, method = 'GET', body) {
   return result;
 }
 function homeAction() {
-  return snapshot?.observe ? button('logout', '退出观察模式', 'users', 'plain') : back;
+  return snapshot?.observe || snapshot?.role === 'viewer'
+    ? button('logout', '退出登录', 'users', 'plain')
+    : back;
 }
 function menuLive() {
   $('rail').innerHTML =
@@ -70,6 +72,7 @@ function menuLive() {
     logo +
     'Relay</div><div class="navgroup">工作空间</div>' +
     Object.entries(pages)
+      .filter(([k]) => snapshot.role === 'admin' || k !== 'plan')
       .map(
         ([k, v]) =>
           '<a class="' + (view === k ? 'active' : '') + '" href="#' + k + '">' + icon(k) + v + '</a>',
@@ -90,6 +93,7 @@ function menuLive() {
     '</b></div><div class="row"><span class="demo">' +
     (snapshot.mock ? '开发模拟模式' : snapshot.observe ? '独立观察模式' : '面板采集 · 只读') +
     '</span>' +
+    (snapshot.role === 'admin' ? ib('accounts', '账号管理', 'users') : '<small>只读</small>') +
     ib('reload', '刷新状态', 'refresh') +
     '</div>';
 }
@@ -210,6 +214,7 @@ function liveBody() {
     '　·　OpenVPN ' +
     sources[openvpn.state] +
     '。仅反映隧道和会话，业务可达性需另行验证。</div>' +
+    gatewayCard(snapshot.gateway) +
     siteTable(ipsec.sites) +
     sessions(openvpn)
   );
@@ -217,7 +222,8 @@ function liveBody() {
 function render() {
   if (!loaded || !snapshot) return;
   const page = location.hash.slice(1);
-  view = Object.hasOwn(pages, page) ? page : 'overview';
+  view =
+    Object.hasOwn(pages, page) && !(page === 'plan' && snapshot.role !== 'admin') ? page : 'overview';
   document.body.classList.remove('menu');
   drawers.close();
   menuLive();
@@ -229,7 +235,7 @@ function render() {
         button('check', '检查冲突', 'access') +
         button('save', '保存草案', 'check', 'btn primary') +
         '</div>'
-      : snapshot.observe
+      : snapshot.observe || snapshot.role === 'viewer'
         ? button('reload', '刷新状态', 'refresh')
         : back;
   main.innerHTML =
@@ -265,20 +271,93 @@ async function refresh() {
   busy = true;
   try {
     const data = await request('status');
+    if (data.role !== 'admin') {
+      values = { ...HybridVPN.defaults };
+      version = 0;
+    }
+    if (snapshot && snapshot.role !== data.role) loaded = false;
     if (!loaded) {
-      const draft = await request('plan');
+      const draft = data.role === 'admin' ? await request('plan') : { revision: 0 };
       version = draft.revision;
       if (draft.values) values = HybridVPN.plan(draft.values).input;
       loaded = true;
     }
     if (id !== seq) return;
     snapshot = data;
-    if (view !== 'plan' || !$('params')) render();
+    if (data.role !== 'admin' || view !== 'plan' || !$('params')) render();
     else toast('状态已更新，当前输入已保留。');
   } catch (e) {
     failure(e);
   } finally {
     busy = false;
+  }
+}
+function gatewayCard(g) {
+  if (!g) return '';
+  if (g.state === 'idle' || g.state === 'unavailable')
+    return box(
+      '云端网关',
+      empty(g.state === 'idle' ? '未载入网关配置。' : '采集快照失效，请检查 relay-status.timer。'),
+    );
+  return box(
+    g.mode === 'pilot' ? 'H3C 隔离联调' : 'H3C 办公网接入',
+    '<div class="pad">' +
+      kv([
+        ['连接与密钥', g.loaded ? '已加载' : '未完整加载'],
+        ['防火墙与地址', g.network ? '已核对' : '异常'],
+        ['双向加密计数', g.bidirectional ? '双向有流量' : '未确认'],
+        ['状态', g.hint],
+      ]) +
+      '</div>',
+  );
+}
+async function accounts() {
+  const list = await request('accounts');
+  const pass = (name, label, auto = 'new-password') =>
+    '<label class="full">' +
+    label +
+    '<input type="password" required name="' +
+    name +
+    '" autocomplete="' +
+    auto +
+    '"></label>';
+  draw(
+    '控制台账号',
+    '<div class="notice">管理员 ' +
+      h(snapshot.username) +
+      ' · 只读用户可查看运行信息，不授予 VPN 接入权限。</div>' +
+      '<h3>添加只读用户</h3><form class="fields grid" id="create-viewer"><label class="full">用户名<input name="username" required autocomplete="off"></label>' +
+      pass('password', '密码（12–128 位）') +
+      '<button class="btn primary" type="submit">创建用户</button></form>' +
+      (list.length
+        ? table(
+            ['只读用户', '操作'],
+            list.map((v) => [h(v.username), button('remove:' + v.id, '移除', '', 'plain')]),
+          )
+        : '') +
+      '<h3>修改管理员密码</h3><form class="fields grid" id="change-password">' +
+      pass('current_password', '当前密码', 'current-password') +
+      pass('new_password', '新密码（至少 8 位）') +
+      '<button class="btn primary" type="submit">修改并退出</button></form>',
+  );
+  for (const form of ['create-viewer', 'change-password']) {
+    $(form).onsubmit = async (e) => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      try {
+        if (form === 'create-viewer') {
+          await request('accounts', 'POST', data);
+          await accounts();
+          toast('已添加只读用户。');
+        } else {
+          await request('../admin', 'PUT', data);
+          location.replace('../index.html');
+        }
+      } catch (err) {
+        if (!loaded) failure(err);
+        else toast(err.message);
+      }
+    };
   }
 }
 async function run(act) {
@@ -296,6 +375,19 @@ async function run(act) {
   if (k === 'close') return drawers.close();
   if (k === 'menu') return document.body.classList.toggle('menu');
   if (!snapshot || !loaded) return;
+  if ((k === 'accounts' || k === 'remove') && snapshot.role === 'admin') {
+    try {
+      if (k === 'remove') {
+        if (!confirm('移除该用户并立即注销其全部会话？')) return;
+        await request('accounts/' + id, 'DELETE');
+      }
+      await accounts();
+    } catch (err) {
+      if (!loaded) failure(err);
+      else toast(err.message);
+    }
+    return;
+  }
   if (k === 'site') {
     const s = snapshot.ipsec.sites[id];
     draw(
@@ -307,7 +399,7 @@ async function run(act) {
         ['待核对网段对', s.missing?.map((m) => m.local + ' ↔ ' + m.remote).join('，') || '—'],
       ]) +
         '<div class="notice">仅统计在同一条已安装的子隧道中同时出现的网段对。范围收窄或协议限制需手工核对。</div>' +
-        (snapshot.observe || !s.id
+        (snapshot.observe || snapshot.role === 'viewer' || !s.id
           ? ''
           : '<a class="plain" href="../index.html#/sites/' + Number(s.id) + '">打开站点管理</a>'),
     );

@@ -1,0 +1,13 @@
+[Unit]
+Description=Export sanitized Relay status to the local console
+After=strongswan.service
+
+[Service]
+Type=oneshot
+Group=relay-console
+RuntimeDirectory=relay-status
+RuntimeDirectoryMode=0750
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/sbin/relayctl publish
+UMask=0077
+TimeoutStartSec=60

@@ -1,5 +1,7 @@
 # Relay 双协议控制台
 
+[部署独立网关与实机联调](cloud.md)
+
 ## 选择入口
 
 - **交互预览**　直接打开 `public/relay/index.html`。拓扑、权限、延迟、流量和事件均为示例，不访问生产 API。可导出并重新导入无密钥的 JSON 规划。文件包含内网信息，请保存在私有目录。
@@ -15,9 +17,9 @@ npm ci --ignore-scripts
 OPENVPN_STATUS_FILE=/path/to/server.status npm run observe
 ```
 
-浏览器打开 `http://127.0.0.1:18089/`。仅监听本机，远程查看可通过 SSH 端口转发。默认管理员为 `admin`，首次生成的密码保存在 `~/.local/share/relay-observer/initial-password.txt`。观察模式跳过项目的 `.env`，使用进程环境变量。可通过 `RELAY_PORT`、`RELAY_DATA_DIR` 调整端口和独立数据目录。首次启动可指定 `RELAY_ADMIN_USER` 和 `RELAY_ADMIN_PASSWORD`。请勿与管理服务共用数据目录。
+浏览器打开 `http://127.0.0.1:18089/`。仅监听本机，远程查看可通过 SSH 端口转发。默认管理员为 `juryory`，首次生成的密码保存在 `~/.local/share/relay-observer/initial-password.txt`。观察模式跳过项目的 `.env`，使用进程环境变量。可通过 `RELAY_PORT`、`RELAY_DATA_DIR` 调整端口和独立数据目录。首次启动可指定 `RELAY_ADMIN_USER` 和 `RELAY_ADMIN_PASSWORD`。请勿与管理服务共用数据目录。
 
-观察进程单独保存登录会话、采集记录和草案，不下发 VPN 配置、不配置防火墙、不调用启动同步或定时重载。原管理接口在该进程中关闭。两种模式的草案可通过 JSON 转移。重新导入或从数据库载入时会清除人工确认项。两个窗口同时保存会触发版本冲突，请先导出本地输入，再刷新核对。
+观察进程单独保存登录会话、采集记录和草案，不下发 VPN 配置、不配置防火墙、不调用启动同步或定时重载。原 VPN 管理接口在该进程中关闭，仍可修改面板密码和管理只读用户。两种模式的草案可通过 JSON 转移。重新导入或从数据库载入时会清除人工确认项。两个窗口同时保存会触发版本冲突，请先导出本地输入，再刷新核对。
 
 - **IPsec**　通过 `VICI_SOCKET` 读取 strongSwan 的 SA 列表，默认每 30 秒采集一次。站点按 `site-*` 命名识别，成员从 `rw-eap` 和 `rw-cert` 识别。未登记的活动站点只标记为已发现，无法确定其应有保护范围。VICI 是管理套接字，仅在受信环境使用已有权限，不要为面板放宽套接字权限。
 - **OpenVPN**　`OPENVPN_STATUS_FILE` 指向本机可读的 v2 或 v3 服务端状态文件绝对路径。仅接受完整的普通文件，最大 2 MiB。超过 180 秒的快照不展示旧会话或路由。当前只核对 IPv4。未出现在快照里的离线站点、静态 CCD、系统路由和 NAT 规则仍需另行核实。

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+[ "$(id -u)" = 0 ] || { echo "请使用 sudo relayctl" >&2; exit 1; }
+umask 077
+exec /usr/bin/flock -w 40 /var/lib/relay-gateway/gateway.lock /usr/bin/env -i \
+  PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 /opt/relay/runtime/bin/node /opt/relay/app/scripts/gateway.js "$@"

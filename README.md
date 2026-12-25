@@ -1,6 +1,6 @@
 # IPsec Panel
 
-> **[Relay 双协议控制台与迁移说明](docs/relay.md)**　直接打开 `public/relay/index.html` 体验模拟组网。使用 `npm run observe` 独立查看连接和保存草案。下文是原管理服务的安装方法，观察现网无需运行安装脚本。
+> **[Relay 云端部署与 H3C 联调](docs/cloud.md)**　使用 `scripts/install-relay.sh` 在独立云主机安装网关和带登录的控制台。服务默认仅在本机 18089 端口开放。另见 [离线规划与观察模式](docs/relay.md)。下方为原管理服务说明，请勿混装。
 
 基于 **strongSwan** 的 IPsec 管理面板，专为「公司用 H3C 路由器、但没有公网 IP」的场景设计：
 在一台有公网 IP 的云服务器上部署面板，让各地 H3C 主动连上来，员工在外面也能通过云端访问公司内网。
@@ -36,7 +36,7 @@
 | **证书** | 内置 CA，自动签发 / 续签服务器证书，CRL 吊销（禁用、删除、重签证书立即生效）；也可使用 Let's Encrypt 等自定义证书 |
 | **监控** | 在线站点与用户、实时流量、手动断开；24 小时 / 7 天 / 30 天流量图；上下线事件 |
 | **运维** | strongSwan 状态、重新加载、重启、日志查看；iptables / IP 转发 / MSS 钳制自动配置 |
-| **安全** | 单管理员，scrypt 哈希，HttpOnly + SameSite 会话，登录限速（10 分钟 5 次），写操作 CSRF 校验 |
+| **安全** | 单管理员与只读用户，scrypt 哈希，HttpOnly + SameSite 会话，登录限速（10 分钟 5 次），写操作 CSRF 校验 |
 
 ## 部署
 
@@ -59,7 +59,7 @@ bash scripts/docker-install.sh          # 国内服务器加 --cn 使用国内�
 
 ```bash
 docker compose up -d --build
-docker compose logs -f                  # 首次启动会打印管理员密码，也可查看 data/initial-password.txt
+docker compose logs -f                  # 首次启动的随机密码保存在 data/initial-password.txt
 ```
 
 容器使用 `network_mode: host` 和 `NET_ADMIN` 权限，strongSwan 和面板在同一个容器里运行。数据保存在 `./data`。
@@ -224,7 +224,7 @@ test/            单元测试（node --test）
 | `CHARON_LOG` | `/var/log/ipsec-panel/charon.log` | 不存在时回退到 journalctl |
 | `MANAGE_NETWORK` | `1` | 设为 `0` 时由你自己管理 iptables 和转发 |
 | `POLL_INTERVAL` | `30` | 状态和流量的采集间隔（秒） |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | `admin` / 随机 | 仅在首次启动时生效 |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | `juryory` / 随机 | 仅在首次启动时生效 |
 
 ## License
 

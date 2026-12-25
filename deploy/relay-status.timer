@@ -1,0 +1,8 @@
+[Unit]
+Description=Update Relay status every 15 seconds
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

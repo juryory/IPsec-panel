@@ -237,3 +237,37 @@ test('observer lists IKE users once without assuming they have a local account',
   ]);
   assert.deepEqual(inventory(state, snapshot, 700, 30).members, []);
 });
+
+test('viewer sessions only read status and are revoked immediately on removal', async () => {
+  const password = crypto.randomBytes(16).toString('hex');
+  const username = 'viewer';
+  const accounts = 'relay/accounts';
+  const create = (body) => req(accounts, { method: 'POST', body });
+  assert.equal((await create({ username: 'LOCALTEST', password })).status, 409);
+  assert.equal((await create({ username, password })).status, 201);
+  assert.equal((await create({ username, password })).status, 409);
+  const list = await (await req(accounts)).json();
+  assert.equal(list[0].username, username);
+  assert.ok(!JSON.stringify(list).includes('password'));
+  const login = await req('login', { method: 'POST', session: false, body: { username, password } });
+  assert.equal((await login.json()).role, 'viewer');
+  const headers = {
+    'x-requested-with': 'ipsec-panel',
+    cookie: login.headers.get('set-cookie').split(';')[0],
+  };
+  const get = (p, method = 'GET') => fetch(origin + '/api/' + p, { headers, method });
+  assert.equal((await (await get('session')).json()).username, username);
+  assert.equal((await (await get('relay/status')).json()).role, 'viewer');
+  for (const url of ['overview', 'settings', 'relay/plan', accounts, 'users', 'sites'])
+    assert.equal((await get(url)).status, 403);
+  for (const [url, verb] of [
+    ['service/reload', 'POST'],
+    ['admin', 'PUT'],
+    [accounts, 'POST'],
+    ['relay/plan', 'PUT'],
+  ])
+    assert.equal((await get(url, verb)).status, 403);
+  assert.equal((await req(accounts + '/' + list[0].id, { method: 'DELETE' })).status, 200);
+  assert.equal((await get('relay/status')).status, 401);
+  assert.equal((await req('relay/status')).status, 200);
+});

@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS admin (
   updated_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS console_viewers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL,
@@ -125,6 +132,11 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
 `);
+
+// Sessions created by previous versions belong to the single administrator.
+if (!db.prepare('PRAGMA table_info(sessions)').all().some(c=>c.name==='viewer_id')) {
+  db.exec('ALTER TABLE sessions ADD COLUMN viewer_id INTEGER REFERENCES console_viewers(id) ON DELETE CASCADE');
+}
 
 // node:sqlite 不接受 undefined / boolean，这里统一转换
 function norm(params) {

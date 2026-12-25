@@ -1,0 +1,17 @@
+[Unit]
+Description=Restore Relay IPsec gateway
+Wants=network-online.target
+After=network-online.target strongswan.service
+Requires=strongswan.service
+PartOf=strongswan.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/relayctl restore
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=30
+UMask=0077
+[Install]
+WantedBy=multi-user.target

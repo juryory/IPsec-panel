@@ -17,6 +17,7 @@ app.disable('x-powered-by');
 app.set('trust proxy', config.trustProxy ? 'loopback, linklocal, uniquelocal' : false);
 
 app.use((req, res, next) => {
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -25,6 +26,14 @@ app.use((req, res, next) => {
 });
 
 app.use('/api', express.json({ limit: '1mb' }), api);
+app.get('/relay/console.html', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (!auth.currentSession(req)) return res.redirect('../index.html');
+  next();
+});
+if (config.observe) {
+  app.get(['/relay/', '/relay/index.html'], (_req, res) => res.redirect('/relay/console.html'));
+}
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html', maxAge: 0 }));
 
 // 统一错误处理
@@ -58,7 +67,7 @@ async function main() {
     console.log('==================================================');
     console.log(' 已创建管理员账号');
     console.log(`   用户名: ${created.username}`);
-    if (!config.observe) console.log(`   密码:   ${created.password}`);
+
     console.log(`   初始凭据保存在 ${created.file}`);
     console.log('==================================================');
   }

@@ -73,11 +73,28 @@ router.post('/logout', (req, res) => {
 
 router.get('/session', (req, res) => {
   const s = auth.currentSession(req);
-  res.json({ loggedIn: !!s, observe: config.observe, username: s ? auth.adminName() : null, mock: config.mock });
+  res.json({ loggedIn: !!s, observe: config.observe, username: s?.username || null, role: s?.role || null, mock: config.mock });
 });
 
 router.use(auth.requireAuth);
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.account.role === 'admin' || (req.method === 'GET' && req.path === '/relay/status')) return next();
+  res.status(403).json({ error: '只读账户仅可查看运行状态。' });
+});
 router.use('/relay', require('./relay-api'));
+router.put('/admin', (req, res) => {
+  const { username, current_password, new_password } = req.body || {};
+  const admin = q.get('SELECT * FROM admin WHERE id = 1');
+  if (!auth.verifyPassword(String(current_password || ''), admin.password_hash)) throw bad('当前密码不正确');
+  const name = String(username || admin.username).trim();
+  if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) throw bad('用户名只能包含字母、数字、_ . -');
+  auth.setAdminPassword(name, String(new_password || ''));
+  logEvent('admin', '', '管理员账号/密码已修改');
+  auth.logout(req, res);
+  res.json({ ok: true });
+});
+
 if (config.observe) {
   router.use((_req, res) => res.status(403).json({ error: '观察模式已关闭原面板管理接口' }));
 }
@@ -140,18 +157,6 @@ router.put('/settings', async (req, res) => {
   if (changed.length) logEvent('admin', '', `修改设置：${changed.join(', ')}`);
   const r = changed.length ? await applyChanges('设置变更') : { applied: true };
   res.json({ settings: after, ...r });
-});
-
-router.put('/admin', (req, res) => {
-  const { username, current_password, new_password } = req.body || {};
-  const admin = q.get('SELECT * FROM admin WHERE id = 1');
-  if (!auth.verifyPassword(String(current_password || ''), admin.password_hash)) throw bad('当前密码不正确');
-  const name = String(username || admin.username).trim();
-  if (!/^[A-Za-z0-9_.-]{1,32}$/.test(name)) throw bad('用户名只能包含字母、数字、_ . -');
-  auth.setAdminPassword(name, String(new_password || ''));
-  logEvent('admin', '', '管理员账号/密码已修改');
-  auth.logout(req, res);
-  res.json({ ok: true });
 });
 
 // ---------- 站点 ----------

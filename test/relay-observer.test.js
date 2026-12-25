@@ -53,6 +53,7 @@ test('observer is loopback-only, has its own session and cannot load the legacy 
     });
   });
   const headers = { 'content-type': 'application/json', 'x-requested-with': 'ipsec-panel' };
+  assert.equal((await fetch(origin+'/relay/console.html',{redirect:'manual'})).status,302);
   const login = await fetch(origin + '/api/login', {
     method: 'POST',
     headers,
@@ -70,7 +71,7 @@ test('observer is loopback-only, has its own session and cannot load the legacy 
   assert.equal(snapshot.openvpn.state, 'unavailable');
   assert.equal((await api('overview')).status, 403);
   assert.equal((await api('service/reload', 'POST')).status, 403);
-  const page = await (await fetch(origin + '/relay/console.html')).text();
+  const page = await (await fetch(origin + '/relay/console.html',{headers})).text();
   assert.match(page, /src="console.js"/);
   assert.doesNotMatch(page, /src="(demo|relay).js"/);
   assert.equal((await api('logout', 'POST')).status, 200);

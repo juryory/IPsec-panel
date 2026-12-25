@@ -61,6 +61,8 @@ module.exports = {
   hubInterface: env.HUB_INTERFACE || 'ipsp0',
   pollInterval: Math.max(10, parseInt(env.POLL_INTERVAL || '30', 10)),
 
-  adminUser: observe ? (env.RELAY_ADMIN_USER || 'admin') : env.ADMIN_USER || 'admin',
+  adminUser: observe ? (env.RELAY_ADMIN_USER || 'juryory') : env.ADMIN_USER || 'juryory',
+  bootstrap: observe ? env.RELAY_ADMIN_FILE : env.ADMIN_FILE,
+  gatewayFile: observe ? env.RELAY_GATEWAY_FILE : null,
   adminPassword: observe ? (env.RELAY_ADMIN_PASSWORD || '') : env.ADMIN_PASSWORD || '',
 };
