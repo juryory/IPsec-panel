@@ -1,5 +1,7 @@
 # IPsec Panel
 
+> **新分支 · [Relay 双协议组网预览](docs/relay.md)**　打开 `public/relay/index.html` 可直接查看交互稿。独立规划器支持 ER3208G3-X 的 IKEv2 与自协商。以下内容为原面板的运行说明，试用预览无需安装生产服务。
+
 基于 **strongSwan** 的 IPsec 管理面板，专为「公司用 H3C 路由器、但没有公网 IP」的场景设计：
 在一台有公网 IP 的云服务器上部署面板，让各地 H3C 主动连上来，员工在外面也能通过云端访问公司内网。
 
@@ -149,7 +151,7 @@ npm test
 
 - **H3C 没有公网 IP**，所以隧道只能由 H3C 发起。面板生成的配置里带有 **NQA 保活**：H3C 每 10 秒 ping 一次云端 Hub 地址 `10.10.0.1`，隧道断了会自动重建，也不需要等内网有流量才建立。
 - **NAT 豁免**：如果 WAN 口配置了 `nat outbound`，要让 VPN 流量不做 NAT，否则报文会先被 NAT 成公网地址，匹配不上 IPsec 的 ACL。生成的配置末尾给出了需要加到 NAT ACL 里的 `deny` 规则。
-- **ER 系列**一般只支持 IKEv1 野蛮模式。strongSwan 默认禁止「野蛮模式 + PSK」，安装脚本和 Docker 镜像已经通过 `deploy/strongswan-panel.conf` 打开了这个限制。
+- **ER3208G3-X** 支持 IKEv2，选用支持该功能的固件，设置分支节点、自协商、FQDN 和 strong 预设。旧版部署文件为兼容旧设备保留了 IKEv1 野蛮模式 PSK 开关，独立规划器不使用这一模式。
 - 设备提示某条命令不支持时，先把站点算法改成「兼容老设备」再试。不同固件版本的命令可能略有差异，请以设备手册为准。
 - **SSH 下发**需要 H3C 上已经开启 `ssh server enable`，并有一个 `service-type ssh` 的本地用户。
 

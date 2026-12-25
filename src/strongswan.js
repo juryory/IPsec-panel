@@ -84,8 +84,9 @@ function sync(reason = '') {
     const rwEnabled = await preparePki(state);
     if (rwEnabled) installCredentials(state);
     const text = buildSwanctlConf(state, { rwEnabled });
+    const network = await netsetup.apply(state);
+    if (network.errors?.length) throw new Error('网络配置未完成，已停止加载隧道：' + network.errors.join(' / '));
     writeFileSecure(D(`conf.d/${FILES.conf}`), text);
-    await netsetup.apply(state);
     const { stdout } = await swanctl(['--load-all', '--noprompt']);
     if (reason) logEvent('system', '', `配置已重新加载：${reason}`);
     return { output: stdout, rwEnabled };

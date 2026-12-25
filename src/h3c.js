@@ -1,5 +1,6 @@
 'use strict';
 // 生成 H3C 侧配置：Comware V7 / Comware V5 命令行，或 ER 系列 Web 界面填写指南
+const { guide: er3208Guide } = require('../public/relay/hybrid');
 const { PRESETS, H3C } = require('./proposals');
 const { hubNetsForSite } = require('./model');
 const { parseCidr, isIPv4, sha256, intToIp } = require('./util');
@@ -30,6 +31,8 @@ function siteParams(state, site) {
     lanIp: site.lan_ip,
     acl: site.acl_number,
     keepalive: !!site.keepalive,
+    ...(site.device_type === 'er' && site.ike_version === 2 && site.crypto_preset === 'strong' &&
+      /^WAN[1-9]$/i.test(site.wan_interface) ? {webGuide: 2} : {}),
   };
 }
 
@@ -316,7 +319,11 @@ function genErGuide(state, site) {
   const p = siteParams(state, site);
   const pre = PRESETS[p.preset];
   const L = H3C.label;
-  const sections = [
+  // The ER3208G3-X Web profile shares its exact menu labels with Relay.
+  const sections = p.ike === 2 && p.preset === 'strong' && /^WAN[1-9]$/i.test(p.wan)
+    ? er3208Guide({name: NAME, wan: p.wan, host: p.hubAddr || '请填写云端地址',
+        psk:p.psk, siteId:p.localId, hubId:p.hubId, local:p.local, remote:p.remote})
+    : [
     {
       title: '基本设置（虚拟专网 → IPsec VPN → 新增）',
       rows: [

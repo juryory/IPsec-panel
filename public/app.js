@@ -363,8 +363,8 @@ function siteForm(s = {}) {
     <label>备注<input name="description" value="${esc(s.description || '')}" placeholder="总部 / 上海分公司"></label>
     <label>设备类型<select name="device_type">${dt}</select></label>
     <label>IKE 版本<select name="ike_version">
-      <option value="1" ${s.ike_version !== 2 ? 'selected' : ''}>IKEv1 野蛮模式（兼容性最好）</option>
-      <option value="2" ${s.ike_version === 2 ? 'selected' : ''}>IKEv2（推荐，V7 设备）</option></select></label>
+      <option value="1" ${s.ike_version !== 2 ? 'selected' : ''}>IKEv1 野蛮模式（仅旧设备）</option>
+      <option value="2" ${s.ike_version === 2 ? 'selected' : ''}>IKEv2（推荐，含 ER3208G3-X）</option></select></label>
     <label class="full">内网网段 <span class="help">H3C 后面的公司内网，多个用逗号或换行分隔，例如 192.168.1.0/24</span>
       <textarea name="subnets" required placeholder="192.168.1.0/24">${esc((s.subnets || []).join('\n'))}</textarea></label>
     <label>算法<select name="crypto_preset">${pr}</select></label>
@@ -399,7 +399,7 @@ function readSiteForm(root) {
 
 async function openSiteForm(site) {
   await loadMeta();
-  modal({
+  const dialog = modal({
     title: site ? `编辑站点 ${site.name}` : '新增站点',
     body: siteForm(site || {}),
     wide: true,
@@ -422,6 +422,22 @@ async function openSiteForm(site) {
       },
     ],
   });
+  if (!site) {
+    const form = $('form', dialog.el).elements;
+    form.device_type.addEventListener('change', () => {
+      const er = form.device_type.value === 'er';
+      form.ike_version.value = form.device_type.value === 'comware5' ? '1' : '2';
+      if (er) {
+        form.crypto_preset.value = 'strong';
+        form.wan_interface.value = 'WAN1';
+        for (const key of ['keepalive', 'mesh', 'ssh_enabled', 'allow_users', 'enabled'])
+          form[key].checked = false;
+        toast('ER 默认停用。请先用 Relay 核对路由，原面板保存会同步网络。', 'warn');
+      } else if (form.wan_interface.value === 'WAN1') {
+        form.wan_interface.value = 'GigabitEthernet0/0';
+      }
+    });
+  }
 }
 
 async function pageSite(main, id) {
