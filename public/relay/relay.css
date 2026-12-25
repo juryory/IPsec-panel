@@ -1308,3 +1308,11 @@ dialog.big .canvas {
     flex: 1;
   }
 }
+#ov-main,.ov-stack{display:grid;gap:16px;min-width:0}
+.ov-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:18px}
+.ov-stack ol{padding-left:20px;margin:0}.ov-stack li+li{margin-top:10px}
+.ov-stack summary{cursor:pointer;color:var(--brand)}
+#ov-confirm{margin-top:18px}
+#ov-feedback{color:var(--brand)}
+#ov-main .gw-actions{flex-wrap:wrap}
+@media(max-width:940px){.ov-grid{grid-template-columns:minmax(0,1fr)}}

@@ -1,0 +1,43 @@
+'use strict';
+const fs=require('node:fs');
+const {channel,source,managed,matchPlan,checkConfig}=require('./model');
+const {yaml}=require('./compose.json');
+const commands={configure:'配置新 OpenVPN',start:'启动新 OpenVPN',stop:'停用新 OpenVPN',add:'签发成员证书',revoke:'撤销成员证书',kick:'断开成员',profile:'下载成员配置'};
+async function rpc(body){
+  const {call}=require('../gateway/bridge');
+  let msg;
+  try{msg=await call(channel+'/api.sock',body)}catch{
+    if(body.op==='status') return {available:false};
+    throw Error('请先接入 OpenVPN 容器，或刷新后检查运行状态。');
+  }
+  if(!msg?.result) throw Error(msg?.error||'OpenVPN 暂时不可用。');
+  return msg.result;
+}
+async function verify(g,p,deploy){
+  const info=await (g.ov||rpc)({op:'status'});
+  matchPlan(p,info,deploy);
+  if(g.host.backend!==info.backend)throw Error('网关与 OpenVPN 防火墙后端不一致。');
+}
+async function operation(g,body){
+  const backend=g.host.backend||'nft';
+  const call=g.ov||rpc;
+  const live=g.store.read();
+  const bound=managed(live?.access);
+  if(body.action==='ovStatus'){
+    const data=await call({op:'status'});
+    return {...data,bound,source,compose:yaml.replace('RELAY_IPTABLES: nft','RELAY_IPTABLES: '+backend),
+      forwarding:fs.readFileSync('/proc/sys/net/ipv4/ip_forward','utf8').trim()==='1',
+      esp4:fs.existsSync('/sys/module/esp4')||fs.existsSync('/proc/net/esp4'),
+      backendMatch:!data.available||data.backend===backend};
+  }
+  const {op,revision,data}=body;
+  if(!Object.hasOwn(commands,op)||!Number.isInteger(revision))throw Error('无效的 OpenVPN 操作。');
+  if(bound&&['configure','stop'].includes(op))throw Error('IPsec 正在使用内置 OpenVPN，请先停用对应网关。');
+  if(op==='configure')checkConfig(data);
+  if(op==='start'){
+    const info=await call({op:'status'});
+    if(!info.available||info.backend!==backend)throw Error('请检查 OpenVPN 服务和防火墙后端。');
+  }
+  return call({op,revision,data});
+}
+module.exports={commands,operation,verify};

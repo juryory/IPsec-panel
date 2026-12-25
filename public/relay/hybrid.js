@@ -78,7 +78,7 @@
       if (typeof v[key]!==typeof defaults[key]) throw new Error('字段类型错误 · '+key);
       if (typeof v[key]==='string') v[key]=v[key].trim();
     }
-    if (!['pilot','cutover'].includes(v.mode) || !['routed','nat'].includes(v.homeMode) ||
+    if (!['pilot','cutover','parallel'].includes(v.mode) || !['routed','nat'].includes(v.homeMode) ||
         !['legacy','released'].includes(v.owner)) throw new Error('阶段或路由选项错误。');
     if (!fqdn(v.host)) { try {ip(v.host);} catch {throw new Error('云端地址应为 IPv4 或完整域名，不带端口。');} }
     if (![v.hubId,v.siteId].every(fqdn) || v.hubId.toLowerCase()===v.siteId.toLowerCase())
@@ -107,7 +107,12 @@
       if (addr<=nets[0].low || addr>=nets[0].high || addr===nets[0].low+1 || v.pilotHost===v.legacyHost)
         throw new Error('测试主机须在办公网内，不能用网络地址、广播地址、首个网关或旧旁路由。');
     }
-    if (!pilot && v.owner!=='released') blocks.push('旧 OpenVPN 仍承载办公网。先核对云端 route / iroute、推送路由及 H3C 回程，避免双重接管。');
+    if(v.mode==='parallel'){
+      if(v.homeMode!=='nat')blocks.push('并行期间仅保护新地址池，家庭端请选择使用隧道地址。');
+      if(!v.legacyHost)blocks.push('请填写旧旁路由地址，以排除对其访问。');
+      if(v.owner!=='released')blocks.push('请核实旧服务器独立运行，旧池回程不变，新池经 H3C。');
+    }
+    if (v.mode==='cutover' && v.owner!=='released') blocks.push('旧 OpenVPN 仍承载办公网。先核对云端 route / iroute、推送路由及 H3C 回程，避免双重接管。');
     if (pilot && !v.isolation) blocks.push('确认测试环境与生产路由隔离，测试主机没有被现网使用。');
     if (!pilot && !v.acl) blocks.push('核对双向路由、转发、NAT 豁免和访问控制，验证未授权访问确实被拒绝。');
     const site={name:pilot?'Office-Test':'Office', wan:'WAN1',host:v.host,

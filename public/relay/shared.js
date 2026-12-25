@@ -44,7 +44,8 @@ function planner() {
   const check = (n, l) =>
     `<label class="tick full"><input type="checkbox" name="${n}" ${(n === 'owner' ? values.owner === 'released' : values[n]) ? 'checked' : ''}>${l}</label>`;
   return `<div class="notice">ER3208G3-X · 预览和保存草案不会下发配置。云端部署后，仍需在 H3C 管理页填写参数。</div>
- <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${button('mode:cutover', '正式切换', '', !pilot ? 'on' : '')}</div></div>
+ <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${button('mode:cutover', '正式切换', '', values.mode==='cutover' ? 'on' : '')}</div></div>
+ ${values.mode==='parallel'?'<div class="notice">并行接入 · 仅新地址池经 WAN1。原服务器和旧旁路由保持运行。</div>':''}
  <form class="fields grid" id="params" style="margin-top:18px">
  <div class="full">${f('host', '云端公网 IP 或域名')}</div>
  ${f('siteId', '本端 FQDN')}${f('hubId', '云端 FQDN')}
@@ -57,7 +58,7 @@ function planner() {
      ? f('pilotHost', '独立测试主机 IP') +
        f('probe', '云端测试 IP') +
        check('isolation', '已核实测试主机专用，云端路由与生产隔离')
-     : check('owner', '已解除旧 OpenVPN 对办公网的接管并核对回程') +
+     : check('owner',values.mode==='parallel'?'已核实旧服务器独立运行，旧池回程保留，新池经 H3C':'已解除旧 OpenVPN 对办公网的接管并核对回程') +
        check('acl', '已验证转发、NAT 豁免及未授权访问拦截')
  }
  </form></section>
@@ -130,6 +131,7 @@ function handlePlanAction(k, id) {
   switch (k) {
     case 'mode':
       if (id !== values.mode) {
+        if (typeof GatewayUI!=='undefined'&&(values.mode==='parallel'||id==='parallel'))GatewayUI.load(null);
         values.mode = id;
         values.owner = 'legacy';
         values.isolation = false;
@@ -184,7 +186,7 @@ async function importPlan(file) {
     const input = backup ? raw.values : raw;
     const access = backup ? raw.access : null;
     if (access != null) {
-      if (typeof GatewayUI === 'undefined' || !snapshot?.managed || input?.mode !== 'cutover')
+      if (typeof GatewayUI === 'undefined' || !snapshot?.managed || !['cutover','parallel'].includes(input?.mode))
         throw Error('此备份含正式授权，请在已部署的管理面板导入。');
       if (
         typeof access.interface !== 'string' ||
@@ -196,7 +198,7 @@ async function importPlan(file) {
             !r ||
             typeof r.from !== 'string' ||
             typeof r.to !== 'string' ||
-            !['tcp', 'udp', 'icmp'].includes(r.protocol) ||
+            !['tcp', 'udp', 'icmp','all'].includes(r.protocol) ||
             !(r.port === null || Number.isInteger(r.port)),
         )
       )

@@ -71,6 +71,30 @@ services:
       - releases:/releases:ro
       - web-data:/var/lib/relay-console
       - control:/channel:ro
+  relay-openvpn:
+    build:
+      context: .
+      args:
+        APT_MIRROR: ${APT_MIRROR:-deb.debian.org}
+      dockerfile: docker/OpenVPN.Dockerfile
+    profiles: [openvpn]
+    depends_on:
+      relay-gateway: {condition: service_healthy}
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    tmpfs: [/tmp, /run]
+    environment:
+      RELAY_IPTABLES: ${RELAY_IPTABLES:-nft}
+    volumes:
+      - releases:/releases:ro
+      - control:/channel
+      - ov-data:/vpn
   relay-proxy:
     <<: *runtime
     profiles: [proxy]
@@ -87,6 +111,7 @@ services:
       - caddy-config:/config
 
 volumes:
+  ov-data:
   releases:
   gateway-data:
   control:

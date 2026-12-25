@@ -24,6 +24,13 @@ class Linux {
     return !!found;
   }
   async preflight(p, restore = false) {
+    if(process.env.RELAY_ROLE==='gateway'&&!require('node:fs').existsSync('/sys/module/esp4')&&!require('node:fs').existsSync('/proc/net/esp4')){
+      // Built-in ESP implementations don't always have a sysfs module entry.
+      const modules=readFileSync('/proc/modules','utf8');
+      if(!/^esp4 /m.test(modules)&&!readFileSync('/proc/crypto','utf8').includes('esp4')) {
+        this.espWarning='未发现 esp4 已加载。请检查宿主机 ESP 支持和安全更新，禁止规则会导致仅 IKE 建立。';
+      }
+    }
     const owned = await this.address(p);
     if (owned && !restore) throw Error('发现既有探测地址，拒绝接管。');
     const conflicts = routeConflicts(p, await this.ip('route', 'show', 'table', 'all'), owned);

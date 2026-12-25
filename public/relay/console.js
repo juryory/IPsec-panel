@@ -3,6 +3,7 @@
 const pages = {
   overview: '网络概览',
   gateway: '网关管理',
+  openvpn:'OpenVPN 服务',
   sites: '站点与会话',
   users: '远程成员',
   plan: '接入配置',
@@ -76,7 +77,7 @@ function allowedPage(k) {
   return (
     Object.hasOwn(pages, k) &&
     (k !== 'plan' || snapshot.role === 'admin') &&
-    (k !== 'gateway' || snapshot.managed) &&
+    (k !== 'gateway' || snapshot.managed) && (k!=='openvpn'||snapshot.updates) &&
     (k !== 'updates' || snapshot.updates)
   );
 }
@@ -94,7 +95,7 @@ function menuLive() {
           '" href="#' +
           k +
           '">' +
-          icon(k === 'gateway' ? 'server' : k === 'updates' ? 'refresh' : k) +
+          icon(k === 'gateway'||k==='openvpn' ? 'server' : k === 'updates' ? 'refresh' : k) +
           v +
           '</a>',
       )
@@ -168,6 +169,7 @@ function sessions(o) {
 }
 function liveBody() {
   const { ipsec, openvpn, day, events } = snapshot;
+  if(view==='openvpn')return '<div id="ov-main">'+empty('正在检查 OpenVPN 服务…')+'</div>';
   if (view === 'updates') return '<div id="version-manager">' + empty('正在读取版本…') + '</div>';
   if (view === 'gateway') return '<div id="gw-detail">' + empty('正在读取网关…') + '</div>';
   if (view === 'sites')
@@ -293,6 +295,7 @@ function render() {
     liveBody() +
     '</div>';
   UpdateUI.mount();
+  if(view==='openvpn')OpenVPN.mount();
   if (view === 'gateway') GatewayUI.fetchStatus();
   if (view === 'plan') {
     bindPlan();
@@ -351,7 +354,7 @@ function gatewayCard(g) {
       empty(g.state === 'idle' ? '未载入网关配置。' : '采集快照失效，请在网关管理中运行诊断。'),
     );
   return box(
-    g.mode === 'pilot' ? 'H3C 隔离联调' : 'H3C 办公网接入',
+    g.mode === 'pilot' ? 'H3C 隔离联调' :g.mode==='parallel'?'H3C 并行接入': 'H3C 办公网接入',
     '<div class="pad">' +
       kv([
         ['连接与密钥', g.loaded ? '已加载' : '未完整加载'],
@@ -419,6 +422,7 @@ async function accounts() {
 }
 async function run(act) {
   const [k, id] = act.split(':');
+  if(k==='ov')return OpenVPN.run(id,act.split(':')[2]).catch(e=>toast(e.message));
   if (k === 'gw') return GatewayUI.run(id);
   if (k === 'update') return UpdateUI.run(id);
   if (k === 'logout') {

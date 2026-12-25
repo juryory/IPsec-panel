@@ -86,9 +86,11 @@ class Gateway {
     const { conns, keys } = await this.inventory();
     if (conns.length || keys.length || (await this.request('list-sas', {}, 'list-sa')).length)
       throw Error('已存在 IPsec 连接或共享密钥，拒绝接管。');
+    if(restore&&p.input.mode==='parallel')await require('../ov/client').verify(this,p,false);
     await this.host.preflight(p, restore);
     return {
       version: version.version,
+      warning:this.host.espWarning||null,
       mode: p.input.mode,
       cloud: p.site.remote,
       office: p.site.local,

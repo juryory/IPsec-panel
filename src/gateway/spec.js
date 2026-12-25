@@ -29,6 +29,7 @@ function compile(input, access = null) {
 
 function validateAccess(p, access) {
   const v = p.input;
+  if((v.mode==='parallel')!==require('../ov/model').managed(access))throw Error('并行模式仅允许内置 OpenVPN 接口。');
   exact(access, ['interface', 'statusFile', 'rules']);
   if (
     typeof access.interface !== 'string' ||
@@ -50,9 +51,9 @@ function validateAccess(p, access) {
       parseCidr(s).network < parseCidr(n).broadcast;
     if (
       !p.site.remote.some((n) => host(r.from, n)) ||
-      !host(r.to, v.office) ||
+      !(host(r.to, v.office) || (v.mode==='parallel'&&r.to===v.office)) ||
       r.to === v.legacyHost ||
-      !(r.protocol === 'icmp'
+      !(r.protocol==='all'&&v.mode==='parallel'? r.port===null :r.protocol === 'icmp'
         ? r.port === null
         : ['tcp', 'udp'].includes(r.protocol) &&
           Number.isInteger(r.port) &&
@@ -142,8 +143,12 @@ function rules(p, id) {
     add('FORWARD', toTest, 'DROP');
   } else {
     const tun = p.access.interface;
+    if (p.input.mode==='parallel'&&p.input.legacyHost){
+      add('FORWARD','-i '+tun+' -d '+p.input.legacyHost,'DROP');
+      add('FORWARD','-o '+tun+' -s '+p.input.legacyHost,'DROP');
+    }
     for (const a of p.access.rules) {
-      const ports = a.protocol === 'icmp' ? ' --icmp-type echo-request' : ' --dport ' + a.port;
+      const ports = a.protocol==='all'?'':a.protocol === 'icmp' ? ' --icmp-type echo-request' : ' --dport ' + a.port;
       const forward = '-i ' + tun + ' -s ' + a.from + ' -d ' + a.to + ' -p ' + a.protocol + ports;
       add('FORWARD', forward + ' ' + outgoing);
       const reverse =
@@ -155,7 +160,7 @@ function rules(p, id) {
         a.from +
         ' -p ' +
         a.protocol +
-        (a.protocol === 'icmp' ? ' --icmp-type echo-reply' : ' --sport ' + a.port);
+        (a.protocol==='all'?'':a.protocol === 'icmp' ? ' --icmp-type echo-reply' : ' --sport ' + a.port);
       add('FORWARD', reverse + ' -m conntrack --ctstate ESTABLISHED ' + incoming);
     }
     add('FORWARD', '-d ' + office, 'DROP');

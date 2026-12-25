@@ -53,6 +53,13 @@ router.get('/status', async (req, res) => {
   const openvpn = await sample();
   const state = loadState();
   const ipsec = inventory(state, monitor.snapshot(), now(), config.pollInterval);
+  const currentHealth=current()?.health;
+  if(currentHealth?.site&&ipsec.fresh){
+    const site=ipsec.sites.find(s=>s.name===currentHealth.site.name&&s.wan==='未登记');
+    if(site&&currentHealth.phase==='installed'){
+      Object.assign(site,{wan:'WAN1',status:'installed',covered:currentHealth.site.count,expected:currentHealth.site.count});
+    }
+  }
   const day = q.get('SELECT SUM(rx) rx,SUM(tx) tx FROM traffic WHERE bucket>=?', now() - 86400);
   const events = q.all(
     "SELECT ts,type,entity,CASE WHEN type='gateway' THEN detail END AS operation FROM events ORDER BY id DESC LIMIT 50",
@@ -125,7 +132,7 @@ router.put('/plan', (req, res) => {
   const access = req.body?.access;
   const valuesOnly = { ...p.input, owner: 'legacy', acl: false, isolation: false };
   if (access != null) {
-    if (p.input.mode !== 'cutover' || !config.gatewaySocket) throw bad('授权只能用于正式接入。');
+    if (p.input.mode === 'pilot' || !config.gatewaySocket) throw bad('授权只能用于正式接入。');
     try {
       require('./gateway/spec').validateAccess(p, access);
     } catch (e) {

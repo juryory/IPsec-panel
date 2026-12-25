@@ -10,7 +10,8 @@ const { report } = require('./report');
 const { readOpenVPN } = require('../openvpn-status');
 const { now } = require('../util');
 
-const actions = [
+const ov=require('../ov/client');
+const actions = ['ovStatus','ovAction',
   'inspect',
   'sources',
   'check',
@@ -26,7 +27,7 @@ const actions = [
   'repair',
   'restart',
 ];
-const sensitive = ['up', 'psk', 'rekey', 'rotate', 'down', 'resume', 'forget', 'repair', 'restart'];
+const sensitive = ['ovAction','up', 'psk', 'rekey', 'rotate', 'down', 'resume', 'forget', 'repair', 'restart'];
 const mutating = sensitive.filter((x) => x !== 'psk');
 function requireKeys(obj, keys) {
   if (
@@ -91,6 +92,10 @@ function previous(g) {
 async function control(g, request, discover = sources) {
   const { action } = request || {};
   if (!actions.includes(action)) throw Error('未允许的网关操作。');
+  if(action==='ovStatus'||action==='ovAction'){
+    requireKeys(request,action==='ovStatus'?['action']:['action','op','revision','data']);
+    return ov.operation(g,request);
+  }
   if (action === 'sources') {
     requireKeys(request, ['action']);
     return discover();
@@ -141,6 +146,7 @@ async function control(g, request, discover = sources) {
   }
   const allowSource = async (p) => {
     if (!p.access) return;
+    if (p.input.mode==='parallel') return ov.verify(g,p,true);
     const data = await discover();
     if (!data.files.includes(p.access.statusFile) || !data.interfaces.includes(p.access.interface))
       throw Error('未发现所选 OpenVPN 状态源或接口，请刷新来源。');
