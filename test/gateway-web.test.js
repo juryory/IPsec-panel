@@ -51,7 +51,7 @@ test('root broker rejects arbitrary actions, untrusted paths and hidden argument
   const access = {
     interface: 'tun0',
     statusFile: '/tmp/not-a-status',
-    rules: [{ from: '10.8.0.8', to: '10.20.1.6', protocol: 'tcp', port: 443 }],
+    rules: [{ from: '10.48.0.8', to: '10.20.1.6', protocol: 'tcp', port: 443 }],
   };
   const prod = { ...values, mode: 'cutover', owner: 'released', acl: true };
   const r = await api('check', { ...input, values: prod, access });
@@ -113,7 +113,7 @@ test('an intervening draft save invalidates deployment and preserves grants with
   const access = {
     interface: 'tun0',
     statusFile: '/run/openvpn/server.status',
-    rules: [{ from: '10.8.0.9', to: '10.20.0.19', protocol: 'icmp', port: null }],
+    rules: [{ from: '10.48.0.9', to: '10.20.0.19', protocol: 'icmp', port: null }],
   };
   const prod = { ...values, mode: 'cutover', owner: 'released', acl: true };
   const save = await w.req('relay/plan', { revision: 0, values: prod, access }, w.cookie, 'PUT');
@@ -123,13 +123,13 @@ test('an intervening draft save invalidates deployment and preserves grants with
   assert.equal((await api('up', { ticket, password: w.password })).status, 409);
   assert.equal(w.store.read(), null);
 });
-test('formal grant changes keep the H3C identity and secret only for an unchanged site', async (t) => {
+test('formal grant changes keep the 站点网关 identity and secret only for an unchanged site', async (t) => {
   const { g, store, live } = await require('../test-support/gateway').fixture(t);
   const values2 = { ...values, mode: 'cutover', owner: 'released', acl: true };
   const access = {
     interface: 'tun0',
     statusFile: '/run/openvpn/server.status',
-    rules: [{ from: '10.8.0.9', to: '10.20.0.19', protocol: 'tcp', port: 443 }],
+    rules: [{ from: '10.48.0.9', to: '10.20.0.19', protocol: 'tcp', port: 443 }],
   };
   const discover = async () => ({ interfaces: [access.interface], files: [access.statusFile] });
   const apply = async (action) =>

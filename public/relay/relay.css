@@ -535,7 +535,7 @@ main {
   color: var(--brand);
   border-color: #f2bec0;
 }
-.wirelabel.srt {
+.wirelabel.direct {
   background: #fcf3f3;
   color: #914347;
   border-color: #f2bec0;
@@ -879,7 +879,7 @@ dialog.big .canvas {
   .node .art {
     width: 44px;
   }
-  .wirelabel:not(.srt) {
+  .wirelabel:not(.direct) {
     display: none;
   }
   .bottom {
@@ -1029,7 +1029,7 @@ dialog.big .canvas {
   .node.hub b {
     font-size: 0.9rem;
   }
-  .wirelabel.srt {
+  .wirelabel.direct {
     font-size: 0.7rem;
     white-space: normal;
     text-align: center;
@@ -1094,7 +1094,7 @@ dialog.big .canvas {
     padding: 2px 5px;
     border-radius: 5px;
   }
-  .wirelabel.srt {
+  .wirelabel.direct {
     margin-left: 6px;
   }
   .metric .unit {
@@ -1115,7 +1115,7 @@ dialog.big .canvas {
   .node:not(.hub) {
     min-width: 122px;
   }
-  .wirelabel.srt {
+  .wirelabel.direct {
     max-width: 45px;
   }
 }
@@ -1126,10 +1126,10 @@ dialog.big .canvas {
 .brand {
   height: 79px;
 }
-.hero .wirelabel.srt {
+.hero .wirelabel.direct {
   cursor: pointer;
 }
-.wirelabel.srt:hover {
+.wirelabel.direct:hover {
   border-color: var(--brand);
 }
 .plan-actions {
@@ -1161,7 +1161,7 @@ dialog.big .canvas {
 .hub .art {
   filter: drop-shadow(0 7px 12px #9b030315);
 }
-.wirelabel.srt {
+.wirelabel.direct {
   font-family: inherit;
 }
 .node:focus-visible {
@@ -1329,3 +1329,9 @@ dialog.big .canvas {
 #studio-form .gw-rule label:nth-child(2) {flex-basis:154px}
 #studio-form .gw-rule input,#studio-form .gw-rule select {width:100%;min-width:0}
 #studio-error {color:var(--brand)}
+#rights-form h3 {margin:16px 0 6px}
+#rights-form .gw-rule label:first-child {flex-basis:100%}
+#rights-form .gw-rule input,#rights-form .gw-rule select {width:100%;min-width:0}
+#rights-form .add {margin-top:8px}
+#rights-error {color:var(--red,#9b0303)}
+dialog:has([data-member]),dialog:has(#rights-form) {width:min(620px,96vw)}

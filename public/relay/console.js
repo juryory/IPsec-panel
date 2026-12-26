@@ -268,7 +268,7 @@ function liveBody() {
     '。仅反映隧道和会话，业务可达性需另行验证。</div>' +
     (snapshot.managed
       ? '<div class="gw-start">' +
-        '<div><h2>H3C · 云端网关</h2><small>WAN1 接入专网，WAN2 保持本地收流</small></div>' +
+        '<div><h2>站点与云端网关</h2><small>WAN1 接入专网，WAN2 保持本地业务</small></div>' +
         '<div class="gw-actions"><a class="btn" href="#plan">接入配置</a><a class="btn primary" href="#gateway">管理网关</a></div></div>'
       : '') +
     gatewayCard(snapshot.gateway) +
@@ -364,7 +364,7 @@ function gatewayCard(g) {
       empty(g.state === 'idle' ? '未载入网关配置。' : '采集快照失效，请在网关管理中运行诊断。'),
     );
   return box(
-    g.mode === 'pilot' ? 'H3C 隔离联调' : g.mode === 'parallel' ? 'H3C 并行接入' : 'H3C 办公网接入',
+    g.mode === 'pilot' ? '隔离联调' : g.mode === 'parallel' ? '并行接入' : '主网接入',
     '<div class="pad">' +
       kv([
         ['连接与密钥', g.loaded ? '已加载' : '未完整加载'],
@@ -373,7 +373,7 @@ function gatewayCard(g) {
         ...(g.mode === 'parallel'
           ? [
               [
-                '227 演播室',
+                '扩展网',
                 g.coverage?.[1]
                   ? g.coverage[1].installed
                     ? '保护流已协商'
@@ -499,7 +499,7 @@ async function run(act) {
       kv([
         ['状态', statusNames[s.status]],
         ['接口', s.wan],
-        ['公司网段', s.nets.join(', ')],
+        ['站点网段', s.nets.join(', ')],
         ['待核对网段对', s.missing?.map((m) => m.local + ' ↔ ' + m.remote).join('，') || '—'],
       ]) +
         '<div class="notice">仅统计在同一条已安装的子隧道中同时出现的网段对。范围收窄或协议限制需手工核对。</div>' +

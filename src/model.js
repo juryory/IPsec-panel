@@ -1,6 +1,6 @@
 'use strict';
 // 拓扑计算：每个站点经云端能访问哪些网段、远程用户能访问哪些网段。
-// swanctl 配置生成和 H3C 配置生成都基于这里，保证两端流量选择器一致。
+// swanctl 配置生成和网关配置生成都基于这里，保证两端流量选择器一致。
 const { q } = require('./db');
 const settings = require('./settings');
 const { tunnelInfo } = require('./util');

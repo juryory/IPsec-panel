@@ -65,7 +65,7 @@ const UpdateUI = (() => {
             ['网关与 VICI', s.gateway ? '就绪' : '等待响应'],
             ['最近操作', when(Math.floor(s.changed / 1000))],
           ]) +
-          '<p>只安装 juryory/IPsec-panel 的正式应用发布包。切换期间网页可能短暂断开，配置与密钥保留。请避开直播时段。</p>' +
+          '<p>只安装 juryory/IPsec-panel 的正式应用发布包。切换期间网页可能短暂断开，配置与密钥保留。请避开业务高峰期。</p>' +
           '<p>新版本在两分钟内未通过健康检查时，会自动恢复原版本。回退仅切换程序，不撤销业务数据变更。</p></div>',
       ) +
       '</div>'
@@ -120,7 +120,7 @@ const UpdateUI = (() => {
         h(version(state.active)) +
         ' 切换至 ' +
         h(version(target)) +
-        '。请先保存编辑中的草案，暂时不要变更网关配置。内置 OpenVPN 客户端可能短暂重连，请避开直播。</p>' +
+        '。请先保存编辑中的草案，暂时不要变更网关配置。内置 OpenVPN 客户端可能短暂重连，请避开业务高峰期。</p>' +
         '<form class="fields" id="version-form"><label>管理员密码<input required type="password" maxlength="1024" autocomplete="current-password"></label><div role="alert"></div><button type="submit" class="btn primary">确认' +
         verb +
         '</button></form>',

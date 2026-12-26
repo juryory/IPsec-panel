@@ -23,12 +23,12 @@ test('两端算法与 strong 预设一致',()=>{
 test('隔离测试只声明单个地址，云端本地和远端方向与路由器相反',()=>{
   const p=plan(pilot);
   assert.deepEqual(p.blocks,[]);
-  assert.ok(p.draft.includes('local_ts = 10.99.0.1/32'));
+  assert.ok(p.draft.includes('local_ts = 10.90.0.1/32'));
   assert.ok(p.draft.includes('remote_ts = 10.20.1.50/32'));
   for(const net of [pilot.office,pilot.studio,pilot.pool,pilot.home])assert.ok(!p.draft.includes(net));
   assert.equal(plan(defaults).draft,'');
 });
-test('正式模式排除直连演播室，按家庭 NAT 状态收窄网段',()=>{
+test('正式模式排除直连扩展网，按远端 NAT 状态收窄网段',()=>{
   for (const mode of ['nat','routed']) {
     const p=plan({...final,homeMode:mode});
     assert.deepEqual(p.blocks,[]);
@@ -40,10 +40,10 @@ test('正式模式排除直连演播室，按家庭 NAT 状态收窄网段',()=>
   }
 });
 for(const [title,v] of Object.entries({
-  '主机位未清零':{office:'10.20.1.0/23'},'地址池与演播室重叠':{pool:'192.168.30.128/25'},
-  '覆盖办公网的家庭聚合路由':{home:'10.0.0.0/8'},'测试机在演播室':{pilotHost:'192.168.30.3'},
+  '主机位未清零':{office:'10.20.1.0/23'},'地址池与扩展网重叠':{pool:'192.168.30.128/25'},
+  '覆盖主网的远端聚合路由':{home:'10.0.0.0/8'},'测试机在扩展网':{pilotHost:'192.168.30.3'},
   '测试地址为旧网关':{legacyHost:pilot.pilotHost},'测试地址为广播地址':{pilotHost:'10.20.1.255'},
-  '探测地址落入现网':{probe:'10.8.0.2'},'非法 ID':{siteId:'a.test\n}'},
+  '探测地址落入现网':{probe:'10.48.0.2'},'非法 ID':{siteId:'a.test\n}'},
   '重复 ID':{siteId:pilot.hubId.toUpperCase()},'非法阶段':{mode:'prod'},'字符串布尔值':{acl:'yes'},
   '额外密钥字段':{psk:'not-accepted'},'全网选择器':{home:'0.0.0.0/0'}
 })) test('拒绝 '+title,()=>assert.throws(()=>plan({...pilot,...v})));
@@ -58,19 +58,19 @@ test('离线生成，单独保管密钥且拒绝覆盖',{skip:process.platform==
   prepare(pilot,out);
   const conf=path.join(out,'swanctl.conf');
   const secret=fs.readFileSync(conf,'utf8').match(/secret = "([a-f0-9]{64})"/)[1];
-  for(const f of ['H3C.txt','routes.json'])assert.ok(!fs.readFileSync(path.join(out,f),'utf8').includes(secret));
+  for(const f of ['gateway.txt','routes.json'])assert.ok(!fs.readFileSync(path.join(out,f),'utf8').includes(secret));
   assert.equal(fs.statSync(conf).mode&0o077,0);
   assert.throws(()=>prepare(pilot,out),/EEXIST/);
 });
 test('原站点指南复用三个步骤，兼容旧设备',()=>{
   process.env.DATA_DIR=tmp;
-  const h3c=require('../src/h3c');
-  const state={settings:{public_host:pilot.host,hub_id:pilot.hubId},tunnel:{cidr:pilot.pool,hubIp:'10.8.0.1'}};
-  const s={device_type:'er',ike_version:2,crypto_preset:'strong',wan_interface:'WAN1',name:'Office',
+  const gatewayProfile=require('../src/gateway-profile');
+  const state={settings:{public_host:pilot.host,hub_id:pilot.hubId},tunnel:{cidr:pilot.pool,hubIp:'10.48.0.1'}};
+  const s={device_type:'er',ike_version:2,crypto_preset:'strong',wan_interface:'WAN1',name:'Branch',
     local_id:pilot.siteId,subnets:[pilot.office],psk:'test-fixture-only'};
-  const result=h3c.generate(state,s);
+  const result=gatewayProfile.generate(state,s);
   assert.equal(result.sections.length,3);
   assert.match(result.text,/自协商/);
   assert.match(result.text,/AES-CBC-256/);
-  assert.match(h3c.generate(state,{...s,ike_version:1}).text,/野蛮模式/);
+  assert.match(gatewayProfile.generate(state,{...s,ike_version:1}).text,/野蛮模式/);
 });

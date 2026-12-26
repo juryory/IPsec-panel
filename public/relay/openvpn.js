@@ -14,9 +14,10 @@ const OpenVPN = (() => {
     revoke: '撤销证书',
   };
   const tips = {
-    configure: '请按原服务器实测值填写旧池。默认推送办公网路由，不接管默认上网。227 路由在网关管理单独授权。',
+    configure:
+      '请按原服务器实测值填写旧池。默认推送主网路由，不接管默认上网。扩展网路由在网关管理单独授权。',
     start: '请在云安全组放行新 UDP 端口。启动后先用一台设备测试，不要同时连接新旧 VPN。',
-    stop: '新成员都会断开。旧服务器、爱快及证书保留。',
+    stop: '新成员都会断开。旧服务器、原网关及证书保留。',
     add: '每台设备单独签发，有效期一年。固定 IP 用于授权，留空自动分配。',
     kick: '客户端可能自动重连。阻止后续连接请用撤销证书。',
     revoke: '永久撤销并删除该成员密钥，地址不再复用。若无法单独断开，将重启新 OpenVPN。',
@@ -29,9 +30,9 @@ const OpenVPN = (() => {
       '<div class="pad">' +
         kv([
           ['容器', !v.available ? '待接入' : v.backendMatch ? '已接入' : '防火墙后端不一致'],
-          ['IPv4 转发', v.forwarding ? '已开启' : '未开启，暂不能转发至办公网'],
+          ['IPv4 转发', v.forwarding ? '已开启' : '未开启，暂不能转发至主网'],
           ['ESP4', v.esp4 ? '已检测到' : '未检测到模块，请核实内核支持'],
-          ['办公网授权', v.bound ? '已载入 · 仍需实测' : '尚未接入新隧道'],
+          ['主网授权', v.bound ? '已载入 · 仍需实测' : '尚未接入新隧道'],
         ]) +
         '</div>',
     );
@@ -66,7 +67,7 @@ const OpenVPN = (() => {
                 ['公网入口', c.endpoint + ' · UDP ' + c.port],
                 ['新地址池', c.pool],
                 ['旧池 · 仅检查重叠', c.oldPool],
-                ['办公网', c.office],
+                ['主网', c.office],
                 ['DNS', c.dns || '沿用客户端'],
               ])
             : '<p>创建新地址池，使用独立证书与固定地址。旧服务器继续为原成员提供连接。</p>') +
@@ -74,7 +75,11 @@ const OpenVPN = (() => {
             !v.enabled ? act('configure', c ? '编辑配置' : '配置服务', !c) : '',
             c && !v.running && !v.enabled ? act('start', '启动服务', true) : '',
             v.enabled && !v.bound ? act('stop', '停用服务') : '',
-            v.running ? act('plan', '配置并行接入', true) : '',
+            v.running
+              ? v.bound
+                ? '<a class="btn" href="#gateway">网关管理</a>'
+                : act('plan', '配置并行接入', true)
+              : '',
           ) +
           '</div>',
         badge(v.running, '运行中', v.enabled ? '恢复中' : '未启动'),
@@ -90,6 +95,7 @@ const OpenVPN = (() => {
       m.revoked
         ? '—'
         : actions(
+            v.bound ? button('ov:rights:' + m.id, '设备权限', '', 'plain') : '',
             ...['profile', ...(m.online ? ['kick'] : []), 'revoke'].map((k) =>
               button('ov:' + k + ':' + m.id, labels[k], '', 'plain'),
             ),
@@ -102,12 +108,12 @@ const OpenVPN = (() => {
         rows.length
           ? table(['成员', '固定 IP', '状态', '接收 / 发送', '到期时间', '操作'], rows)
           : empty('暂无设备。启动服务后，先为测试设备添加一个成员。'),
-        v.running ? act('add', '添加成员', true) : '',
+        v.running ? actions(act('home', '添加共享网关'), act('add', '添加成员', true)) : '',
       ) +
       note(
-        '仅向已授权设备开放办公网。保留旧服务器及旁路由，确认新池回程经 WAN1，演播室继续使用 WAN2。',
+        '仅向已授权设备开放主网。保留旧服务器及旁路由，确认新池回程经 WAN1，扩展网继续使用 WAN2。',
       ) +
-      (v.running
+      (v.running && !v.bound
         ? box(
             '并行测试顺序',
             '<ol class="ov-steps"><li>下载测试设备配置，断开该设备上的旧 VPN，导入并连接。确认成员在线，测试新网关 ' +
@@ -118,7 +124,7 @@ const OpenVPN = (() => {
                   .map((x, i) => (i === 3 ? Number(x) + 1 : x))
                   .join('.'),
               ) +
-              '。</li><li>配置并行接入，先给单台设备授权。备份现有 H3C 和网关配置，停用隔离测试策略和网关，再预检部署。</li><li>在 H3C 更新保护流和新 PSK 后，分别验证允许与拒绝的访问、旧 VPN 回程及演播室收流。</li></ol>',
+              '。</li><li>配置并行接入，先给单台设备授权。备份现有站点网关和网关配置，停用隔离测试策略和网关，再预检部署。</li><li>在站点网关更新保护流和新 PSK 后，分别验证允许与拒绝的访问、旧 VPN 回程及扩展网业务流量。</li></ol>',
           )
         : '')
     );
@@ -177,13 +183,20 @@ const OpenVPN = (() => {
       location.hash = 'plan';
       return;
     }
+    if (op === 'rights') {
+      const gw = await request('gateway/inspect', 'POST', {});
+      if (view === 'openvpn' && info === v) return GatewayUI.permissionDialog(gw, id);
+      return;
+    }
+    const home = op === 'home';
+    if (home) op = 'add';
     if (!Object.hasOwn(labels, op)) return;
     const member = v.members.find((m) => m.id === id);
     const initial = v.defaults || values;
     const c = v.config || {
       endpoint: initial.host.endsWith('.example.com') ? '' : initial.host,
       port: 1194,
-      pool: '10.66.0.0/24',
+      pool: '10.64.0.0/24',
       oldPool: '',
       office: initial.office,
       studio: initial.studio,
@@ -196,18 +209,22 @@ const OpenVPN = (() => {
             ['port', 'UDP 端口'],
             ['pool', '新地址池'],
             ['oldPool', '旧服务器实际地址池'],
-            ['office', '办公网'],
-            ['studio', '演播室直连网段'],
+            ['office', '主网'],
+            ['studio', '扩展网直连网段'],
             ['dns', 'DNS 地址（选填）'],
           ]
             .map(([k, l]) => field(k, l, c[k]))
             .join('')
         : op === 'add'
-          ? field('name', '设备名称') + field('ip', '固定 IP（选填）')
+          ? field('name', '设备名称', home ? 'shared-gateway' : '') + field('ip', '固定 IP（选填）')
           : '';
     draw(
-      labels[op],
-      note(tips[op]) +
+      home ? '添加共享网关' : labels[op],
+      note(
+        home
+          ? '签发独立的路由器证书，默认没有访问权限。请先核对网关是否支持 tls-crypt 和隧道源地址转换。远端共用此拨号的设备将共享这份权限，请隔离访客。'
+          : tips[op],
+      ) +
         (member
           ? kv([
               ['成员', member.name],

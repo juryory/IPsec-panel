@@ -1,4 +1,4 @@
-name: Verify and publish Relay 3.3
+name: Verify and publish Relay 3.4
 on:
   push:
     branches: [refactor/hybrid-vpn-console]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   integration:
-    if: github.repository == 'juryory/IPsec-panel' && (github.event.head_commit.message == 'Release Relay 3.3.0' || startsWith(github.event.head_commit.message, 'Verify Relay 3.3'))
+    if: github.repository == 'juryory/IPsec-panel' && (github.event.head_commit.message == 'Release Relay 3.4.0' || startsWith(github.event.head_commit.message, 'Verify Relay 3.4'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -27,7 +27,7 @@ jobs:
           path: relay-app.json.gz
           if-no-files-found: error
   release:
-    if: github.event.head_commit.message == 'Release Relay 3.3.0'
+    if: github.event.head_commit.message == 'Release Relay 3.4.0'
     needs: integration
     runs-on: ubuntu-24.04
     permissions:
@@ -39,4 +39,12 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create relay-v3.3.0 relay-app.json.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay 3.3.0 · 227 演播室独立授权与路径对照" --notes "从 3.2 在版本管理一键升级。227 默认关闭，保留 211 授权、证书和 PSK。内置 OpenVPN 可能短暂重连，请避开直播。升级后在网关管理按需配置 227，H3C 与爱快需现场核对。"
+          gh release create relay-v3.4.0 relay-app.json.gz --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay 3.4.0 · 设备权限与共享网关" --notes "按成员独立管理主网和扩展网权限，支持指定设备、协议和端口，或撤销全部权限。共享网关可用独立证书统一拨号。已有配置和密钥保留，升级期间 OpenVPN 可能短暂重连，请在维护窗口操作。回退至 3.3 前请备份并关闭扩展网，确认主网至少有一条有效授权。"
+          expected="sha256:$(sha256sum relay-app.json.gz | cut -d' ' -f1)"
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '.[] | select(.tag_name == "relay-v3.4.0" and .draft) | .id' )
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.assets[] | select(.name == "relay-app.json.gz") | .digest')
+          test "$expected" = "$actual"
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false --silent
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/relay-v3.4.0" > "$RUNNER_TEMP/release.json"
+          jq -e --arg expected "$expected" '.draft == false and .prerelease == false and (.assets | any(.name=="relay-app.json.gz" and .state=="uploaded" and .digest==$expected and .size>0 and .size<=4194304))' "$RUNNER_TEMP/release.json"
+          jq -r '.html_url, .assets[].digest' "$RUNNER_TEMP/release.json"

@@ -16,7 +16,7 @@ function syncClients(base, state, data) {
     !Array.isArray(grants) ||
     grants.length > 64
   )
-    throw Error('演播室网段或授权不匹配。');
+    throw Error('扩展网段或授权不匹配。');
   const lan = parseCidr(studio);
   const routes = new Map();
   for (const [ip, target] of grants) {
@@ -28,7 +28,7 @@ function syncClients(base, state, data) {
         (isIPv4(target) && net.network > lan.network && net.network < lan.broadcast)
       )
     )
-      throw Error('演播室路由目标或成员无效。');
+      throw Error('扩展网路由目标或成员无效。');
     if (!routes.has(ip)) routes.set(ip, new Set());
     routes.get(ip).add(target);
   }

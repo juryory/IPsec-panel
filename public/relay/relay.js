@@ -8,12 +8,12 @@ const menu = {
   logs: '活动日志',
 };
 const demo = window.relayDemo || {
-  officeName: '办公中心',
-  studioName: '制作中心',
+  officeName: '主网',
+  studioName: '扩展网',
   office: '10.20.0.0/23',
   studio: '192.168.30.0/24',
-  pool: '10.8.0.0/24',
-  home: '192.168.50.0/24',
+  pool: '10.48.0.0/24',
+  home: '172.24.40.0/24',
 };
 const { office, studio, home, pool } = demo;
 const sites = [
@@ -21,7 +21,7 @@ const sites = [
     id: 'office',
     name: demo.officeName,
     net: office,
-    device: 'H3C ER3208G3-X',
+    device: '站点网关',
     protocol: 'IPsec',
     port: 'WAN1',
     ms: 12,
@@ -30,28 +30,28 @@ const sites = [
     id: 'studio',
     name: demo.studioName,
     net: studio,
-    device: 'iKuai',
+    device: '路由器',
     protocol: 'OpenVPN',
     port: '独立宽带',
     ms: 18,
   },
   {
     id: 'home',
-    name: '家庭网络',
+    name: '远端局域网',
     net: home,
-    device: 'iKuai',
+    device: '路由器',
     protocol: 'OpenVPN',
-    port: '家庭宽带',
+    port: '远端宽带',
     ms: 23,
   },
 ];
 const people = [
   '管理员',
-  '导播工作站',
+  '测试工作站',
   '技术支持',
-  '移动办公',
-  '内容编辑',
-  '剪辑工作站',
+  '移动终端',
+  '项目成员',
+  '开发工作站',
   '临时协作',
   '运维笔记本',
 ].map((name, i) => ({
@@ -63,10 +63,10 @@ const people = [
 }));
 let events = [
   ['link', demo.officeName + ' 隧道已建立', 2],
-  ['users', '技术支持 已连接', 8],
+  ['users', '技术支持已连接', 8],
   ['access', '访问策略已更新', 19],
   ['link', demo.studioName + ' 重连成功', 34],
-  ['activity', '家庭网络 完成连通性检查', 48],
+  ['activity', '远端局域网完成连通性检查', 48],
 ].map(([kind, label, ago]) => ({ kind, label, time: Date.now() - ago * 60000 }));
 let view = 'overview',
   range = 0,
@@ -123,7 +123,7 @@ function mapview() {
   const node = (id, name, net, a, b) =>
     `<button class="node ${id}" style="left:${a}%;top:${b}%" data-do="node:${id}">${art(id)}<span><b>${h(name)}<i class="dot"></i></b><small>${h(net)}</small></span></button>`;
   const list = [
-    ['home', '家庭网络', home, x, y],
+    ['home', '远端局域网', home, x, y],
     ['users', '远程成员', pool, x, 100 - y],
     ['office', demo.officeName, office, 100 - x, y],
     ['studio', demo.studioName, studio, 100 - x, 100 - y],
@@ -145,11 +145,11 @@ function mapview() {
    [31, 76, 'OpenVPN', ''],
    [69, 24, 'IPsec', 'teal'],
    [69, 76, 'OpenVPN', ''],
-   [100 - x, 50, 'SRT 直连', 'srt'],
+   [100 - x, 50, '本地直连', 'direct'],
  ]
    .map(
      ([a, b, t, c]) =>
-       `<${c === 'srt' ? 'button data-do="srt"' : 'span'} class="wirelabel ${c}" style="left:${a}%;top:${b}%">${t}</${c === 'srt' ? 'button' : 'span'}>`,
+       `<${c === 'direct' ? 'button data-do="direct"' : 'span'} class="wirelabel ${c}" style="left:${a}%;top:${b}%">${t}</${c === 'direct' ? 'button' : 'span'}>`,
    )
    .join('')}</div></div>`;
 }
@@ -167,7 +167,7 @@ function overview() {
     ],
   ];
   return `<div class="metrics">${metrics.map(([i, c, k, v, u]) => `<div class="metric"><span class="token ${c}">${icon(i, 23)}</span><div><small>${k}</small><strong>${v}<span class="unit">${u}</span></strong></div></div>`).join('')}</div>
- <section class="panel hero"><div class="panelhead"><h2>网络拓扑</h2><div class="grow"></div><div class="legend"><span><i class="key ip"></i>IPsec</span><span><i class="key"></i>OpenVPN</span><span><i class="key local"></i>SRT 本地直连</span></div>${ib('expand', '放大拓扑', 'expand')}</div>${mapview()}</section>
+ <section class="panel hero"><div class="panelhead"><h2>网络拓扑</h2><div class="grow"></div><div class="legend"><span><i class="key ip"></i>IPsec</span><span><i class="key"></i>OpenVPN</span><span><i class="key local"></i>本地直连</span></div>${ib('expand', '放大拓扑', 'expand')}</div>${mapview()}</section>
  <div class="bottom"><section class="panel" id="graph"></section>${box('最近活动', rows(events.slice(0, 4)), '<a class="plain" style="font-size:.86rem" href="#logs">查看全部</a>')}</div>`;
 }
 function chart() {
@@ -257,7 +257,7 @@ function render() {
     );
   if (view === 'access')
     content =
-      '<div class="notice">仅模拟成员访问范围。修改保存在当前页面内，未对云端防火墙下发规则。演播室的 SRT 直连不经过云端。</div>' +
+      '<div class="notice">仅模拟成员访问范围。修改保存在当前页面内，未对云端防火墙下发规则。扩展网的本地直连不经过云端。</div>' +
       box(
         '访问矩阵',
         table(
@@ -300,9 +300,9 @@ function details(id) {
         kv([
           ['IPsec', 'strongSwan · IKEv2'],
           ['OpenVPN', pool],
-          ['办公接入', 'WAN1'],
-          ['演播室接入', '独立 OpenVPN'],
-          ['SRT', '本地直达，不经云端'],
+          ['主网接入', 'WAN1'],
+          ['扩展网接入', '独立 OpenVPN'],
+          ['业务', '本地直达，不经云端'],
         ]) +
         '<div class="actions">' +
         button('goto', '查看接入配置', 'plan', 'btn primary') +
@@ -317,7 +317,7 @@ function details(id) {
         ['链路', s.port],
         ['模拟延迟', s.ms ? s.ms + ' ms' : '—'],
       ],
-    )}<h3>转发路径</h3><div class="notice">${id === 'office' ? '隧道使用 WAN1，LinkPi 收流走 WAN2。切换前保留原旁路由。' : id === 'studio' ? '爱快独立连接云端，LinkPi 与导播机通过本地线路传输 SRT。' : id === 'home' ? '保留源地址时需配置家庭网段回程。使用源地址转换时按 VPN 地址池规划。' : '待配置站点仅供模拟，不会自动加入现有隧道。'}</div>${id === 'office' ? button('goto', '配置 H3C', 'plan', 'btn primary') : button('matrix', '查看访问控制', 'access')}`,
+    )}<h3>转发路径</h3><div class="notice">${id === 'office' ? '隧道使用 WAN1，本地业务走 WAN2。切换前保留原旁路由。' : id === 'studio' ? '扩展网关独立连接云端，两个网段通过本地线路互访。' : id === 'home' ? '保留源地址时需配置远端网段回程。使用源地址转换时按 VPN 地址池规划。' : '待配置站点仅供模拟，不会自动加入现有隧道。'}</div>${id === 'office' ? button('goto', '配置站点网关', 'plan', 'btn primary') : button('matrix', '查看访问控制', 'access')}`,
   );
 }
 function addForm(site) {
@@ -369,7 +369,7 @@ function action(act) {
     case 'help':
       draw(
         '关于 Relay',
-        '<div class="notice">当前显示目标拓扑与模拟流量，未接入真实网络。</div><p>点击拓扑节点检查接入方式。在接入配置中可预览 ER3208G3-X 的填写指南。预览不采集密码，刷新页面会丢弃本次更改。</p>',
+        '<div class="notice">当前显示目标拓扑与模拟流量，未接入真实网络。</div><p>点击拓扑节点检查接入方式。在接入配置中可预览站点网关的填写指南。预览不采集密码，刷新页面会丢弃本次更改。</p>',
       );
       break;
     case 'notifications':
@@ -389,18 +389,18 @@ function action(act) {
     case 'expand':
       draw('网络拓扑 · 模拟数据', mapview(), true);
       break;
-    case 'srt':
+    case 'direct':
       draw(
-        'SRT 本地直连',
-        '<div class="notice">导播机主动拉取 LinkPi 的局域网地址。该链路使用两间房之间的网线。</div>' +
+        '本地直连',
+        '<div class="notice">主网客户端通过本地链路访问扩展网服务。</div>' +
           kv([
-            ['收流端', demo.officeName + ' · 导播机'],
-            ['信号源', demo.studioName + ' · LinkPi'],
+            ['客户端', demo.officeName + ' · 业务主机'],
+            ['服务端', demo.studioName + ' · 目标服务'],
             ['目的网段', studio],
             ['出接口', 'WAN2'],
             ['云端转发', '无'],
           ]) +
-          '<h3>验收要点</h3><p>核对导播机实际路由和 SRT 丢包、重传、时延。此页未采集直播设备数据。</p>',
+          '<h3>验收要点</h3><p>核对业务主机实际路由和业务丢包、重传、时延。此页未采集生产设备数据。</p>',
       );
       break;
     case 'node':

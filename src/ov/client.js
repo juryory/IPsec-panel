@@ -27,6 +27,7 @@ async function verify(g, p, deploy) {
   const info = await (g.ov || rpc)({ op: 'status' });
   matchPlan(p, info, deploy);
   if (g.host.backend !== info.backend) throw Error('网关与 OpenVPN 防火墙后端不一致。');
+  return info;
 }
 async function operation(g, body) {
   const backend = g.host.backend || 'nft';
@@ -59,7 +60,7 @@ async function operation(g, body) {
           (n) => cidrOverlap(n, c.pool),
         )
       )
-        throw Error('新地址池与当前网关办公网、演播室、家庭网或测试地址重叠。');
+        throw Error('新地址池与当前网关主网、扩展网、远端局域网或测试地址重叠。');
     }
   }
   if (op === 'start') {

@@ -41,10 +41,39 @@ rpc() {
     });
   ' "$@"
 }
-rpc configure 0 '{"endpoint":"ov.lab","port":1194,"office":"10.0.0.0/23","pool":"10.66.0.0/24","oldPool":"10.16.0.0/24","studio":"192.168.9.0/24","dns":""}'
+rpc configure 0 '{"endpoint":"ov.lab","port":1194,"office":"10.20.0.0/23","pool":"10.64.0.0/24","oldPool":"10.44.0.0/24","studio":"192.168.30.0/24","dns":""}'
 rpc start 1
-member=$(rpc add 2 '{"name":"OfficeTest","ip":"10.66.0.8"}')
-rpc studioRoutes 3 '{"office":"10.0.0.0/23","pool":"10.66.0.0/24","studio":"192.168.9.0/24","grants":[["10.66.0.8","192.168.9.1"]]}'
+member=$(rpc add 2 '{"name":"BranchTest","ip":"10.64.0.8"}')
+# Real netfilter transaction inside the disposable, isolated server container.
+docker exec -i "$server" node - <<'JS'
+const assert=require('node:assert/strict');
+const {Linux}=require('./src/gateway/linux');
+const {rules,compile}=require('./src/gateway/spec');
+const {source}=require('./src/ov/model');
+const {defaults}=require('./public/relay/hybrid');
+(async()=>{
+  const host=new Linux();
+  host.backend='nft';
+  host.cmd=async(bin,args)=>(await host.exec(bin==='iptables'?'iptables-nft':bin,args)).stdout;
+  const input={...defaults,host:'vpn.cloud.test',mode:'parallel',homeMode:'nat',
+    office:'10.20.0.0/23',pool:'10.64.0.0/24',owner:'released',acl:true,legacyHost:'10.20.0.7'};
+  const plan=compile(input,{...source,rules:[
+    {from:'10.64.0.8',to:input.office,protocol:'all',port:null},
+    {from:'10.64.0.9',to:'10.20.0.11',protocol:'tcp',port:443}
+  ]});
+  const rows=rules(plan,'deadbeef0123').filter(r=>r.chain==='FORWARD');
+  const guards=rows.slice(0,2),grants=rows.slice(2,6);
+  await host.filterDelta([],guards);
+  await host.filterDelta(guards,[...guards,...grants]);
+  for(const r of [...guards,...grants])assert.ok(await host.ipt(r,'-C'));
+  const fw=await host.cmd('iptables',['-S','FORWARD']);
+  assert.ok(fw.indexOf('10.20.0.7')<fw.indexOf('10.64.0.8'));
+  assert.match(fw,/relay-openvpn/);
+  await host.filterDelta([...guards,...grants],[]);
+  for(const r of [...guards,...grants])assert.equal(await host.ipt(r,'-C'),false);
+})().catch(e=>{console.error(e);process.exitCode=1});
+JS
+rpc studioRoutes 3 '{"office":"10.20.0.0/23","pool":"10.64.0.0/24","studio":"192.168.30.0/24","grants":[["10.64.0.8","192.168.30.1"]]}'
 rpc profile 3 "{\"id\":\"$member\"}" | docker exec -i "$client" sh -c 'umask 077; cat > /tmp/client.conf'
 docker exec -d "$client" openvpn --config /tmp/client.conf --log /tmp/client.log
 for i in {1..22}; do
@@ -55,16 +84,16 @@ if [[ $(rpc status 0) != online ]]; then
   docker exec "$client" tail -15 /tmp/client.log
   exit 1
 fi
-docker exec "$client" ip -4 addr show dev tun0 | grep 10.66.0.8
-docker exec "$client" ip -4 route get 10.0.0.11 | grep tun0
-docker exec "$client" ip -4 route get 192.168.9.1 | grep tun0
-if docker exec "$client" ip -4 route get 192.168.9.2 | grep tun0; then exit 1; fi
-rpc studioRoutes 3 '{"office":"10.0.0.0/23","pool":"10.66.0.0/24","studio":"192.168.9.0/24","grants":[]}'
+docker exec "$client" ip -4 addr show dev tun0 | grep 10.64.0.8
+docker exec "$client" ip -4 route get 10.20.0.11 | grep tun0
+docker exec "$client" ip -4 route get 192.168.30.1 | grep tun0
+if docker exec "$client" ip -4 route get 192.168.30.2 | grep tun0; then exit 1; fi
+rpc studioRoutes 3 '{"office":"10.20.0.0/23","pool":"10.64.0.0/24","studio":"192.168.30.0/24","grants":[]}'
 if docker exec "$server" grep -q push\ \"route "/vpn/identity/ccd/$member"; then exit 1; fi
-docker exec "$client" ping -c 3 -W 2 10.66.0.1
+docker exec "$client" ping -c 3 -W 2 10.64.0.1
 # A connected device cannot access the server's other addresses through the tunnel.
-docker exec "$server" ip addr add 10.0.0.11/32 dev lo
-if docker exec "$client" ping -c 1 -W 1 10.0.0.11; then exit 1; fi
+docker exec "$server" ip addr add 10.20.0.11/32 dev lo
+if docker exec "$client" ping -c 1 -W 1 10.20.0.11; then exit 1; fi
 rpc revoke 3 "{\"id\":\"$member\"}"
 sleep 9
 test "$(rpc status 0)" = offline

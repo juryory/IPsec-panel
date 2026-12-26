@@ -59,7 +59,7 @@ function writeSite(w, state, site) {
   w.kv('remote_addrs', '%any');
   w.kv('proposals', ikeProposals(state, swanIke(site.crypto_preset)));
   w.kv('dpd_delay', '30s');
-  // H3C 是发起方，负责重协商；云端不主动 rekey，避免两边同时 rekey 冲突
+  // 站点网关是发起方，负责重协商；云端不主动 rekey，避免两边同时 rekey 冲突
   w.kv('rekey_time', '0s');
   if (site.ike_version === 1) w.kv('reauth_time', '0s');
   w.open('local');
@@ -82,7 +82,7 @@ function writeSite(w, state, site) {
     w.close();
   };
   if (site.ike_version === 1) {
-    // IKEv1 每个 CHILD_SA 只能协商一对网段，H3C 也是每条 ACL 规则一个 SA，所以按网段对展开
+    // IKEv1 每个 CHILD_SA 只能协商一对网段，站点网关也是每条 ACL 规则一个 SA，所以按网段对展开
     let i = 1;
     for (const l of hubNets) for (const r of site.subnets) child(`${conn}-${i++}`, [l], [r]);
   } else {

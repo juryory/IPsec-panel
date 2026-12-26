@@ -18,10 +18,10 @@ const identity = require('../src/ov/identity');
 const { compile, rules, settings } = require('../src/gateway/spec');
 const { defaults } = require('../public/relay/hybrid');
 const c = {
-  pool: '10.66.0.0/24',
-  office: '10.0.0.0/23',
-  oldPool: '10.16.0.0/24',
-  studio: '192.168.9.0/24',
+  pool: '10.64.0.0/24',
+  office: '10.20.0.0/23',
+  oldPool: '10.44.0.0/24',
+  studio: '192.168.30.0/24',
   dns: '',
   endpoint: 'vpn.cloud.test',
   port: 1194,
@@ -32,13 +32,13 @@ const v = {
   host: c.endpoint,
   office: c.office,
   studio: c.studio,
-  legacyHost: '10.0.0.112',
+  legacyHost: '10.20.0.7',
   homeMode: 'nat',
   pool: c.pool,
   owner: 'released',
   acl: true,
 };
-const rule = { from: '10.66.0.6', to: c.office, protocol: 'all', port: null };
+const rule = { from: '10.64.0.6', to: c.office, protocol: 'all', port: null };
 const a = { rules: [rule], ...source };
 const info = {
   available: true,
@@ -55,9 +55,9 @@ test('parallel pool excludes old server, studio, default routes and both subnets
     { pool: c.office },
     { pool: c.oldPool },
     { pool: c.studio },
-    { pool: '10.16.0.128/25' },
+    { pool: '10.44.0.128/25' },
     { oldPool: '' },
-    { oldPool: '10.66.0.0/16' },
+    { oldPool: '10.64.0.0/16' },
     { endpoint: 'vpn.test\nup /tmp/run' },
     { dns: 'bad' },
     { port: 4500 },
@@ -65,12 +65,12 @@ test('parallel pool excludes old server, studio, default routes and both subnets
   ])
     assert.throws(() => checkConfig({ ...c, ...invalid }));
   const config = renderServer(c, '/vpn/identity');
-  assert.match(config, /server 10.66.0.0 255.255.255.0 nopool/);
-  assert.match(config, /push "route 10.0.0.0 255.255.254.0"/);
-  assert.doesNotMatch(config, /client-to-client|redirect-gateway|10\.16\.|192\.168\.9\./);
+  assert.match(config, /server 10.64.0.0 255.255.255.0 nopool/);
+  assert.match(config, /push "route 10.20.0.0 255.255.254.0"/);
+  assert.doesNotMatch(config, /client-to-client|redirect-gateway|10\.44\.|192\.168\.30\./);
   assert.match(config, /ccd-exclusive/);
-  assert.equal(memberIP(c, []), '10.66.0.2');
-  for (const ip of ['10.66.0.0', '10.66.0.1', '10.66.0.255', rule.from, '10.16.0.2'])
+  assert.equal(memberIP(c, []), '10.64.0.2');
+  for (const ip of ['10.64.0.0', '10.64.0.1', '10.64.0.255', rule.from, '10.44.0.2'])
     assert.throws(() => memberIP(c, [{ ip: rule.from, revoked: true }], ip));
 });
 test('only the managed source and assigned members can use parallel selectors', () => {
@@ -93,7 +93,7 @@ test('only the managed source and assigned members can use parallel selectors', 
     { statusFile: '/etc/passwd' },
     { rules: [{ ...rule, to: v.legacyHost }] },
     { rules: [{ ...rule, to: c.studio }] },
-    { rules: [{ ...rule, from: '10.16.0.3' }] },
+    { rules: [{ ...rule, from: '10.44.0.3' }] },
   ])
     assert.throws(() => compile(v, { ...a, ...patch }));
   matchPlan(p, info);
@@ -107,8 +107,8 @@ test('only the managed source and assigned members can use parallel selectors', 
   const filter = rules(p, '0123456789ab')
     .filter((r) => r.chain === 'FORWARD')
     .map((r) => r.args.join(' '));
-  assert.match(filter[0], /tun66.*10.0.0.112.*DROP/);
-  assert.match(filter[2], /10.66.0.6.*10.0.0.0\/23.*ipsec.*ACCEPT/);
+  assert.match(filter[0], /tun66.*10.20.0.7.*DROP/);
+  assert.match(filter[2], /10.64.0.6.*10.20.0.0\/23.*ipsec.*ACCEPT/);
   assert.match(filter[3], /ESTABLISHED.*ipsec.*ACCEPT/);
   assert.ok(!filter.join(' ').includes(c.oldPool));
   assert.equal(guardRules(c).filter((x) => x[0] === 'FORWARD' && x.at(-1) === 'DROP').length, 2);
@@ -155,7 +155,7 @@ test(
     const profile = identity.download(base, config, m);
     assert.ok(profile.includes('<tls-crypt>'));
     assert.ok(!profile.includes(identity.read(base + '/ca.key')));
-    assert.match(identity.read(base + '/ccd/' + m.id), /ifconfig-push 10.66.0.6 255.255.255.0/);
+    assert.match(identity.read(base + '/ccd/' + m.id), /ifconfig-push 10.64.0.6 255.255.255.0/);
     // On unprivileged builders the peer harness verifies TLS, not kernel routing.
     const server =
       renderServer(config, base, dir)

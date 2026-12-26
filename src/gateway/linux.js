@@ -8,6 +8,7 @@ const { hints } = require('./health');
 class Linux {
   constructor(exec = run) {
     this.exec = exec;
+    this.overlayTags = new Map();
   }
   async cmd(bin, args) {
     return (await this.exec(bin, args, { timeout: 15000 })).stdout;
@@ -44,7 +45,7 @@ class Linux {
     const ov = await readOpenVPN(a.statusFile, Math.floor(Date.now() / 1000));
     if (ov.state !== 'ready') throw Error('正式接入需要有效的 OpenVPN 状态快照。');
     if (ov.routes.some((r) => cidrOverlap(r.cidr, p.input.office)))
-      throw Error('OpenVPN 仍在报告办公网路由。');
+      throw Error('OpenVPN 仍在报告主网路由。');
     const tun = await this.ip('addr', 'show', 'dev', a.interface);
     if (!tun[0]?.flags?.includes('UP') || !tun[0]?.flags?.includes('POINTOPOINT'))
       throw Error('OpenVPN 接口未就绪。');
@@ -61,14 +62,77 @@ class Linux {
       { site: { local: [p.input.studio] }, input: p.input },
       routes.filter((r) => !(editing && String(r.table) === '220' && r.dst === p.input.studio)),
     );
-    if (conflict.length) throw Error('云端演播室路由冲突，请保留当前配置并核对。');
+    if (conflict.length) throw Error('云端扩展网路由冲突，请保留当前配置并核对。');
     for (const ip of new Set(p.studio.rules.map((r) => r.from))) {
       const route = await this.ip('route', 'get', ip);
-      if (route[0]?.dev !== p.access.interface) throw Error('演播室成员回程未经过 tun66。');
+      if (route[0]?.dev !== p.access.interface) throw Error('扩展网成员回程未经过 tun66。');
     }
   }
+  // The previous release used numeric comment suffixes. Discover the existing
+  // tag once per instance so a hot upgrade keeps ownership of the live rules.
+  async ruleArgs(r) {
+    const idx = r.args.indexOf('--comment') + 1;
+    const tag = idx && r.args[idx];
+    if (!/^relay-[0-9a-f]{12}-ext$/.test(tag)) return r.args;
+    if (!this.overlayTags.has(tag)) {
+      const prefix = tag.slice(0, -3);
+      const output = await this.cmd('iptables', ['-w', '5', '-S', 'FORWARD']);
+      const tags = new Set();
+      for (const line of output.split('\n')) {
+        const match = line.match(
+          /^\-A FORWARD .* -m comment --comment "?(relay-[a-f0-9]{12}-(?:ext|[0-9]{3}))"? -j (?:DROP|ACCEPT)$/,
+        );
+        if (match?.[1].startsWith(prefix)) tags.add(match[1]);
+      }
+      if (tags.size > 1) throw Error('发现冲突的扩展网规则标记，请先核实现场防火墙。');
+      this.overlayTags.set(tag, [...tags][0] || tag);
+    }
+    const args = r.args.slice();
+    args[idx] = this.overlayTags.get(tag);
+    return args;
+  }
+  async filterDelta(del, insert) {
+    const resolve = async (group) => {
+      const list = [];
+      for (const rule of group) list.push({ ...rule, args: await this.ruleArgs(rule) });
+      return list;
+    };
+    del = await resolve(del);
+    insert = await resolve(insert);
+    const bin = {
+      nft: '/usr/sbin/iptables-nft-restore',
+      legacy: '/usr/sbin/iptables-legacy-restore',
+    }[this.backend];
+    if (!bin) throw Error('不支持当前防火墙后端。');
+    const line = (op, r) => {
+      if (
+        r.table !== 'filter' ||
+        r.chain !== 'FORWARD' ||
+        !r.args.every((a) => typeof a === 'string' && /^[A-Za-z0-9_.\/-]+$/.test(a))
+      )
+        throw Error('拒绝非法转发参数。');
+      return [op, 'FORWARD', ...r.args].join(' ');
+    };
+    const input = [
+      '*filter',
+      ...del.map((r) => line('-D', r)),
+      ...[...insert].reverse().map((r) => line('-I', r)),
+      'COMMIT',
+      '',
+    ].join('\n');
+    await this.exec(bin, ['--wait', '5', '--noflush'], { input, timeout: 15000 });
+  }
   async ipt(r, op) {
-    const args = ['-w', '5', '-t', r.table, op, r.chain, ...(op === '-I' ? ['1'] : []), ...r.args];
+    const args = [
+      '-w',
+      '5',
+      '-t',
+      r.table,
+      op,
+      r.chain,
+      ...(op === '-I' ? ['1'] : []),
+      ...(await this.ruleArgs(r)),
+    ];
     try {
       await this.cmd('iptables', args);
       return true;

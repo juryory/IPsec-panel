@@ -1,5 +1,5 @@
 'use strict';
-// Shared model for the offline planner, the export CLI and the panel's ER Web guide.
+// Shared model for the offline planner, the export CLI and the panel's Web guide.
 // No DOM, database, environment or network access in the planning layer.
 (function (root, make) {
   const api = make();
@@ -7,10 +7,10 @@
   else root.HybridVPN = api;
 })(globalThis, function () {
   const defaults = Object.freeze({
-    mode:'pilot', host:'vpn.example.com', siteId:'office.vpn.example.com',
+    mode:'pilot', host:'vpn.example.com', siteId:'branch.vpn.example.com',
     hubId:'hub.vpn.example.com', office:'10.20.0.0/23', studio:'192.168.30.0/24',
-    pool:'10.8.0.0/24', home:'192.168.50.0/24', homeMode:'routed',
-    pilotHost:'', legacyHost:'', probe:'10.99.0.1', owner:'legacy', isolation:false, acl:false
+    pool:'10.48.0.0/24', home:'172.24.40.0/24', homeMode:'routed',
+    pilotHost:'', legacyHost:'', probe:'10.90.0.1', owner:'legacy', isolation:false, acl:false
   });
   const profile = Object.freeze({
     ike:'aes256-sha256-modp2048', esp:'aes256-sha256-modp2048',
@@ -83,8 +83,8 @@
     if (!fqdn(v.host)) { try {ip(v.host);} catch {throw new Error('云端地址应为 IPv4 或完整域名，不带端口。');} }
     if (![v.hubId,v.siteId].every(fqdn) || v.hubId.toLowerCase()===v.siteId.toLowerCase())
       throw new Error('两端身份须为不同的完整域名。');
-    const nets = [network(v.office,'办公网'),network(v.studio,'演播室'),
-      network(v.pool,'OpenVPN 地址池'),network(v.home,'家庭网络'),network(v.probe,'云端测试 IP',true)];
+    const nets = [network(v.office,'主网'),network(v.studio,'扩展网'),
+      network(v.pool,'OpenVPN 地址池'),network(v.home,'远端局域网'),network(v.probe,'云端测试 IP',true)];
     for (let i=0;i<nets.length;i++) for (const b of nets.slice(i+1)) {
       const a=nets[i];
       if (a.low<=b.high && b.low<=a.high) throw new Error(a.label+' 与 '+b.label+' 重叠，请分开规划。');
@@ -96,34 +96,34 @@
       throw new Error('云端对端地址不能落在规划网段中。');
     if (v.legacyHost) {
       const old=network(v.legacyHost,'旧旁路由',true).low;
-      if (old<=nets[0].low || old>=nets[0].high) throw new Error('旧旁路由必须位于办公网内。');
+      if (old<=nets[0].low || old>=nets[0].high) throw new Error('旧旁路由必须位于主网内。');
     }
     const pilot=v.mode==='pilot', blocks=[];
     if (/(^|\.)example\.(com|net|org)$/i.test(v.host) || /^(192\.0\.2|198\.51\.100|203\.0\.113)\./.test(v.host))
       blocks.push('请将示例云端地址换成实际 VPN 服务器地址。');
-    if (pilot && !v.pilotHost) blocks.push('请指定独立测试主机，避开旁路由、网关及直播设备。');
+    if (pilot && !v.pilotHost) blocks.push('请指定独立测试主机，避开旁路由、网关及生产设备。');
     if (pilot && v.pilotHost) {
       const addr=network(v.pilotHost,'测试主机',true).low;
       if (addr<=nets[0].low || addr>=nets[0].high || addr===nets[0].low+1 || v.pilotHost===v.legacyHost)
-        throw new Error('测试主机须在办公网内，不能用网络地址、广播地址、首个网关或旧旁路由。');
+        throw new Error('测试主机须在主网内，不能用网络地址、广播地址、首个网关或旧旁路由。');
     }
     if(v.mode==='parallel'){
-      if(v.homeMode!=='nat')blocks.push('并行期间仅保护新地址池，家庭端请选择使用隧道地址。');
+      if(v.homeMode!=='nat')blocks.push('并行期间仅保护新地址池，远端网关请选择使用隧道地址。');
       if(!v.legacyHost)blocks.push('请填写旧旁路由地址，以排除对其访问。');
-      if(v.owner!=='released')blocks.push('请核实旧服务器独立运行，旧池回程不变，新池经 H3C。');
+      if(v.owner!=='released')blocks.push('请核实旧服务器独立运行，旧池回程不变，新池经站点网关。');
     }
-    if (v.mode==='cutover' && v.owner!=='released') blocks.push('旧 OpenVPN 仍承载办公网。先核对云端 route / iroute、推送路由及 H3C 回程，避免双重接管。');
+    if (v.mode==='cutover' && v.owner!=='released') blocks.push('旧 OpenVPN 仍承载主网。先核对云端 route / iroute、推送路由及站点网关回程，避免双重接管。');
     if (pilot && !v.isolation) blocks.push('确认测试环境与生产路由隔离，测试主机没有被现网使用。');
     if (!pilot && !v.acl) blocks.push(v.mode==='parallel'?'核对新池回程、转发、NAT 豁免和授权清单。':'核对双向路由、转发、NAT 豁免和访问控制，验证未授权访问确实被拒绝。');
-    const site={name:pilot?'Office-Test':'Office', wan:'WAN1',host:v.host,
+    const site={name:pilot?'Branch-Test':'Branch', wan:'WAN1',host:v.host,
       siteId:v.siteId,hubId:v.hubId,local:pilot?[v.pilotHost?v.pilotHost+'/32':'待指定 /32']:[v.office],
       remote:pilot?[v.probe+'/32']:[v.pool,...(v.homeMode==='routed'?[v.home]:[])]};
     // Never infer the studio LAN as a remote selector, even in cutover.
     const paths = [
-      ['导播机 → LinkPi',v.studio,'WAN2 直连 · 保持本地 SRT'],
-      ['家庭与成员 → 办公网',v.office,pilot?'原爱快 OpenVPN 保持不变':'OpenVPN → 云端转发 → WAN1 IPsec'],
-      ['家庭与成员 → 演播室',v.studio,'默认关闭 · 并行部署后可在网关管理单独授权'],
-      ['家庭源地址',v.homeMode==='routed'?v.home:v.pool,v.homeMode==='routed'?'保留家庭网段':'由家庭网关转换为隧道地址']
+      ['主网 → 扩展网',v.studio,'WAN2 直连 · 保持本地转发'],
+      ['远程成员 → 主网',v.office,pilot?'原网关 OpenVPN 保持不变':'OpenVPN → 云端转发 → WAN1 IPsec'],
+      ['远程成员 → 扩展网',v.studio,'默认关闭 · 并行部署后可在网关管理单独授权'],
+      ['远端源地址',v.homeMode==='routed'?v.home:v.pool,v.homeMode==='routed'?'保留远端网段':'由共享网关转换为隧道地址']
     ];
     if (pilot) paths.push(['独立探测',site.remote[0],site.local[0]+' ↔ 云端 · WAN1']);
     return {input:v, site, paths, blocks, steps:guide(site), draft:pilot&&!v.pilotHost?'':connection(site)};

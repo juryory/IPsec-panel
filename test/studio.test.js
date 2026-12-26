@@ -13,7 +13,7 @@ const { syncClients } = require('../src/ov/studio');
 const { source, matchPlan } = require('../src/ov/model');
 const { Linux } = require('../src/gateway/linux');
 
-const config = { office: '10.0.0.0/23', studio: '192.168.9.0/24', pool: '10.66.0.0/24' };
+const config = { office: '10.20.0.0/23', studio: '192.168.30.0/24', pool: '10.64.0.0/24' };
 const input = {
   ...defaults,
   ...config,
@@ -22,20 +22,20 @@ const input = {
   homeMode: 'nat',
   owner: 'released',
   acl: true,
-  legacyHost: '10.0.0.81',
+  legacyHost: '10.20.0.7',
 };
-const rule = { from: '10.66.0.2', to: '192.168.9.1', protocol: 'tcp', port: 443 };
+const rule = { from: '10.64.0.2', to: '192.168.30.1', protocol: 'tcp', port: 443 };
 const access = { ...source, rules: [{ ...rule, to: input.office, protocol: 'all', port: null }] };
-const studio = { wan2: '192.168.9.100', router: rule.to, rules: [rule] };
+const studio = { wan2: '192.168.30.100', router: rule.to, rules: [rule] };
 const p = compile(input, access);
 const q = compile(input, access, studio);
 const id = 'a12345678900';
 const state = {
-  config: { ...config, oldPool: '10.8.0.0/24', endpoint: 'vpn.example.com', port: 1194, dns: '' },
+  config: { ...config, oldPool: '10.48.0.0/24', endpoint: 'vpn.example.com', port: 1194, dns: '' },
   running: true,
   backend: 'nft',
   revision: 8,
-  members: ['2', '3'].map((d) => ({ ip: '10.66.0.' + d, id: 'm' + d.repeat(32) })),
+  members: ['2', '3'].map((d) => ({ ip: '10.64.0.' + d, id: 'm' + d.repeat(32) })),
 };
 function sa(id, nets) {
   const { owners, child } = settings(p, id);
@@ -59,36 +59,36 @@ function sa(id, nets) {
     },
   };
 }
-test('3.2 unchanged without explicit 227, separate policy and scoped grants only', () => {
+test('3.2 unchanged without explicit secondary network, separate policy and scoped grants only', () => {
   assert.deepEqual(p.site.local, [input.office]);
   assert.deepEqual(q.site.local, [input.office, input.studio]);
   assert.deepEqual(q.site.remote, [input.pool]);
   assert.deepEqual(settings(q, id).connection.children['Relay-' + id].remote_ts, q.site.local);
   assert.equal(q.steps[0].rows.filter(([k]) => k === '本端 → 对端').length, 2);
   assert.deepEqual(rules(q, id).slice(0, rules(p, id).length), rules(p, id));
-  assert.ok(!JSON.stringify(rules(p, id)).includes('192.168.9.'));
+  assert.ok(!JSON.stringify(rules(p, id)).includes('192.168.30.'));
   for (const r of studioRules(q, id)) {
     const line = r.args.join(' ');
-    assert.match(line, /relay-a12345678900-227/);
-    assert.doesNotMatch(line, /10\.0\.0\.0|10\.8\.0\.0|MASQUERADE|0\.0\.0\.0\/0/);
+    assert.match(line, /relay-a12345678900-ext/);
+    assert.doesNotMatch(line, /10\.20\.0\.0|10\.48\.0\.0|MASQUERADE|0\.0\.0\.0\/0/);
     if (r.chain === 'FORWARD' && r.args.at(-1) === 'ACCEPT') {
       assert.match(line, /ipsec/);
-      assert.match(line, /10\.66\.0\.2/);
-      assert.match(line, /192\.168\.9\.1/);
+      assert.match(line, /10\.64\.0\.2/);
+      assert.match(line, /192\.168\.30\.1/);
       if (line.includes('-o tun66')) assert.match(line, /ESTABLISHED/);
     }
   }
   for (const bad of [
     { wan2: rule.to },
-    { router: '192.168.9.255' },
-    { wan2: '10.0.0.1' },
-    { rules: [] },
+    { router: '192.168.30.255' },
+    { wan2: '10.20.0.1' },
+    { rules: null },
     { extra: true },
     ...[
       { to: input.office },
       { to: '0.0.0.0/0' },
-      { to: '192.168.9.0' },
-      { from: '10.8.0.4' },
+      { to: '192.168.30.0' },
+      { from: '10.48.0.4' },
       { port: null },
       { protocol: 'all' },
     ].map((b) => ({ rules: [{ ...rule, ...b }] })),
@@ -96,7 +96,7 @@ test('3.2 unchanged without explicit 227, separate policy and scoped grants only
     assert.throws(() => compile(input, access, { ...studio, ...bad }));
   assert.throws(() => matchPlan(q, { ...state, members: [{ ip: rule.from, revoked: true }] }));
   const l = new Linux();
-  l.ip = async () => [{ dst: '192.168.9.0/24', dev: 'docker0' }];
+  l.ip = async () => [{ dst: '192.168.30.0/24', dev: 'docker0' }];
   return assert.rejects(l.studioCheck(q, false));
 });
 test('coverage distinguishes partial selectors, separate and shared counters', () => {
@@ -126,15 +126,15 @@ test('per-member CCD routes are bounded, deduplicated, reversible and leave othe
   assert.equal(sync(rule.to, rule.to).changed, 1);
   assert.equal(
     fs.readFileSync(file(0), 'utf8'),
-    original(0) + 'push "route 192.168.9.1 255.255.255.255"\n',
+    original(0) + 'push "route 192.168.30.1 255.255.255.255"\n',
   );
   assert.equal(sync(rule.to).changed, 0);
-  for (const bad of [input.office, '192.168.9.5\nup test', '0.0.0.0/0'])
+  for (const bad of [input.office, '192.168.30.5\nup test', '0.0.0.0/0'])
     assert.throws(() => sync(bad));
   sync(input.studio, rule.to);
   assert.equal(
     fs.readFileSync(file(0), 'utf8'),
-    original(0) + 'push "route 192.168.9.0 255.255.255.0"\n',
+    original(0) + 'push "route 192.168.30.0 255.255.255.0"\n',
   );
   assert.equal(fs.readFileSync(file(1), 'utf8'), original(1));
   sync();
@@ -147,7 +147,7 @@ async function setup(w) {
   host.studioCheck = async () => {};
   host.ipt = async (r, op) => {
     const key = JSON.stringify(r);
-    assert.ok(key.includes('-227'));
+    assert.ok(key.includes('-ext'));
     if (op === '-C') return fw.has(key);
     if (op === '-I') fw.add(key);
     if (op === '-D') fw.delete(key);
@@ -167,7 +167,7 @@ async function setup(w) {
     control(g, { action: 'studio', target: (await inspect()).target, studio: s });
   return { fw, inspect, change, original };
 }
-test('live update via authenticated HTTP, no 211 teardown or key rotation, off removes only overlay', async (t) => {
+test('live update via authenticated HTTP, no primary teardown or key rotation, off removes only overlay', async (t) => {
   const w = await web(t);
   const { fw, inspect, original } = await setup(w);
   const { password, cookie, store, live } = w;
@@ -192,6 +192,18 @@ test('live update via authenticated HTTP, no 211 teardown or key rotation, off r
       ['terminate', 'unload-conn', 'load-shared', 'unload-shared'].includes(cmd),
     ),
   );
+  const request = (data, csrf = true) =>
+    w.req('relay/gateway/permissions', data, cookie, 'POST', csrf);
+  const edit = {
+    target: (await inspect()).target,
+    password,
+    changes: { ip: rule.from, office: access.rules, studio: [] },
+  };
+  w.host.ip = async () => [{ dev: 'tun66' }];
+  assert.equal((await request(edit, false)).status, 403);
+  assert.equal((await request({ ...edit, password: 'bad' })).status, 403);
+  assert.equal((await request(edit)).status, 200);
+  assert.equal((await request(edit)).status, 409);
 });
 test('failure, interrupted enable and interrupted disable preserve office access', async (t) => {
   const w = await fixture(t),
@@ -221,4 +233,161 @@ test('failure, interrupted enable and interrupted disable preserve office access
   assert.deepEqual(live.grants, []);
   assert.equal(store.read().secret, original.secret);
   assert.equal((await g.status()).phase, 'installed');
+});
+
+async function permissionsFixture(t) {
+  const w = await fixture(t);
+  const { host, store, live, g } = w;
+  const { change, inspect } = await setup(w);
+  await change(studio);
+  const { id } = store.read();
+  const fw = rules(q, id);
+  const idx = (r) => fw.findIndex((x) => JSON.stringify(x) === JSON.stringify(r));
+  host.ipt = async (r, op) => {
+    if (op === '-C') return idx(r) >= 0;
+    assert.equal(op, '-D');
+    assert.ok(idx(r) >= 0);
+    fw.splice(idx(r), 1);
+  };
+  host.ip = async () => [{ dev: 'tun66' }];
+  host.verify = async (plan) => rules(plan, id).every((r) => idx(r) >= 0);
+  host.filterDelta = async (del, add) => {
+    for (const r of del) {
+      assert.ok(idx(r) >= 0);
+      fw.splice(idx(r), 1);
+    }
+    fw.unshift(...add);
+  };
+  live.calls.length = 0;
+  const send = async (changes, target) =>
+    control(g, { action: 'permissions', target: target ?? (await inspect()).target, changes });
+  return { ...w, fw, inspect, send };
+}
+const sharedIP = '10.64.0.3';
+const both = {
+  ip: sharedIP,
+  office: [{ ...access.rules[0], from: sharedIP }],
+  studio: [{ ...rule, from: sharedIP, to: input.studio, protocol: 'all', port: null }],
+};
+test('member permissions support separate networks, revoke last rule, preserve exclusions and other devices', async (t) => {
+  const { store, live, fw, inspect, send } = await permissionsFixture(t);
+  const old = store.read();
+  const target = (await inspect()).target;
+  await send(both);
+  await assert.rejects(send(both, target), /刷新/);
+  assert.equal(store.read().secret, old.secret);
+  assert.equal(store.read().id, old.id);
+  assert.deepEqual(live.grants, [
+    [rule.from, rule.to],
+    [sharedIP, input.studio],
+  ]);
+  assert.deepEqual(fw.slice(0, 2), rules(q, old.id).slice(0, 2));
+  await send({ ...both, office: [] });
+  assert.deepEqual(store.read().access, access);
+  assert.equal(fw.filter((r) => r.args.includes(sharedIP)).length, 2);
+  await send({ ...both, studio: [] });
+  assert.deepEqual(store.read().studio, studio);
+  assert.deepEqual(live.grants, [[rule.from, rule.to]]);
+  for (const ip of [sharedIP, rule.from]) await send({ ip, office: [], studio: [] });
+  assert.equal(store.read().access.rules.length, 0);
+  assert.equal(store.read().studio.rules.length, 0);
+  assert.equal(fw.filter((r) => r.chain === 'FORWARD' && r.args.at(-1) === 'ACCEPT').length, 0);
+  assert.equal(
+    live.calls.some((x) => ['load-conn', 'terminate', 'load-shared', 'unload-conn'].includes(x)),
+    false,
+  );
+  await send(both);
+  assert.deepEqual(store.read().access.rules, both.office);
+});
+test('invalid identity, stale or cross-device grants and non-tunnel routes are rejected', async (t) => {
+  const { store, host, send } = await permissionsFixture(t);
+  const original = store.read();
+  for (const args of [
+    { ...both, ip: rule.from },
+    { ip: '10.64.0.90', office: [], studio: [] },
+    { ...both, ip: '172.24.40.1' },
+    { ...both, extra: true },
+    { ...both, office: [{ ...both.office[0], to: input.legacyHost }] },
+    { ...both, studio: [{ ...both.studio[0], to: '0.0.0.0/0' }] },
+  ])
+    await assert.rejects(send(args));
+  host.ip = async () => [{ dev: 'eth0' }];
+  await assert.rejects(send(both), /回程/);
+  assert.deepEqual(store.read(), original);
+});
+test('permissions interrupted after kernel commit restore both routing and grants', async (t) => {
+  const { store, host, send, live, fw, g } = await permissionsFixture(t);
+  const original = store.read(),
+    apply = host.filterDelta;
+  host.filterDelta = async (...args) => {
+    await apply(...args);
+    host.filterDelta = apply;
+    throw Error('lost confirmation');
+  };
+  await assert.rejects(send(both), /已恢复/);
+  assert.deepEqual(live.grants, [[rule.from, rule.to]]);
+  assert.equal(
+    fw.some((r) => r.args.includes(sharedIP)),
+    false,
+  );
+  await send(both);
+  store.write({ ...original, permissionsPending: both });
+  await assert.rejects(send(both), /恢复/);
+  await g.restore();
+  assert.equal(
+    fw.some((r) => r.args.includes(sharedIP)),
+    false,
+  );
+  assert.ok(!store.read().permissionsPending);
+  assert.deepEqual(live.grants, [[rule.from, rule.to]]);
+});
+test('apply only validated FORWARD delta in a noflush transaction', async () => {
+  const grant = rules(q, id)[2],
+    drop = rules(q, id)[0];
+  for (const backend of ['legacy', 'nft']) {
+    const l = new Linux(async (bin, args, { input }) => {
+      assert.equal(bin, '/usr/sbin/iptables-' + backend + '-restore');
+      assert.ok(args.includes('--noflush'));
+      assert.equal(
+        input,
+        [
+          '*filter',
+          '-D FORWARD ' + drop.args.join(' '),
+          '-I FORWARD ' + grant.args.join(' '),
+          '-I FORWARD ' + drop.args.join(' '),
+          'COMMIT',
+          '',
+        ].join('\n'),
+      );
+    });
+    l.backend = backend;
+    await l.filterDelta([drop], [drop, grant]);
+    await assert.rejects(l.filterDelta([], [{ ...grant, args: ['-j', 'ACCEPT\nCOMMIT'] }]));
+  }
+});
+
+test('fresh overlays use generic tags, live upgrades keep the existing instance tag across edits', async () => {
+  const [r] = studioRules(q, id);
+  const old = 'relay-' + id + '-123';
+  const ruleLine = (tag) =>
+    '-A FORWARD -s 192.168.30.0/24 -m comment --comment "' + tag + '" -j DROP';
+  let payload;
+  const host = new Linux(async (bin, args, options) => {
+    if (bin === 'iptables')
+      return { stdout: [ruleLine('relay-ffffffffffff-987'), ruleLine(old)].join('\n') };
+    payload = options.input;
+    return { stdout: '' };
+  });
+  host.backend = 'nft';
+  assert.ok(r.args.includes('relay-' + id + '-ext'));
+  assert.ok((await host.ruleArgs(r)).includes(old));
+  await host.filterDelta([r], [r]);
+  assert.equal(payload.split(old).length, 3);
+  assert.ok(!payload.includes('-ext'));
+  const empty = new Linux(async () => ({ stdout: '' }));
+  assert.deepEqual(await empty.ruleArgs(r), r.args);
+  const mixed = new Linux(async () => ({
+    stdout: ruleLine(old) + '\n' + ruleLine('relay-' + id + '-ext'),
+  }));
+  await assert.rejects(mixed.ruleArgs(r), /冲突/);
 });

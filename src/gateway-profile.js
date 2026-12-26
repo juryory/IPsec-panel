@@ -1,20 +1,20 @@
 'use strict';
-// 生成 H3C 侧配置：Comware V7 / Comware V5 命令行，或 ER 系列 Web 界面填写指南
-const { guide: er3208Guide } = require('../public/relay/hybrid');
-const { PRESETS, H3C } = require('./proposals');
+// 生成站点网关侧配置：Comware V7 / Comware V5 命令行，或 Web 界面填写指南
+const { guide: webGuide } = require('../public/relay/hybrid');
+const { PRESETS, CLI_MAP } = require('./proposals');
 const { hubNetsForSite } = require('./model');
 const { parseCidr, isIPv4, sha256, intToIp } = require('./util');
 
 const DEVICE_TYPES = {
-  comware7: 'H3C MSR/Comware V7（命令行）',
-  comware5: 'H3C MSR/Comware V5（命令行）',
-  er: 'H3C ER 系列（Web 界面）',
+  comware7: 'Comware V7（命令行）',
+  comware5: 'Comware V5（命令行）',
+  er: 'Web 界面填写指南',
 };
 
 const NAME = 'ipsp-hub';
 const IKE_PROPOSAL_NO = 99;
 
-// 决定配置内容的全部参数；它的哈希用来判断“H3C 上的配置是否已过期”
+// 决定配置内容的全部参数；它的哈希用来判断“站点网关上的配置是否已过期”
 function siteParams(state, site) {
   return {
     device: site.device_type,
@@ -103,7 +103,7 @@ function footerNotes(sc, p, site) {
     }
   }
   if (site.keepalive) {
-    sc.note(`NQA 每 10 秒从 ${p.lanIp || '(LAN 网关地址)'} ping 云端 ${p.hubIp}，用于自动建立并保持隧道（云端无法主动连 H3C）。`);
+    sc.note(`NQA 每 10 秒从 ${p.lanIp || '(LAN 网关地址)'} ping 云端 ${p.hubIp}，用于自动建立并保持隧道（云端无法主动连站点网关）。`);
   }
 }
 
@@ -128,8 +128,8 @@ function genComware7(state, site) {
   if (p.ike === 1) {
     sc.note('2. IKE 提议 / 密钥 / 策略');
     sc.c(`ike proposal ${IKE_PROPOSAL_NO}`);
-    sc.c(` encryption-algorithm ${H3C.enc7[pre.ike.enc]}`);
-    sc.c(` authentication-algorithm ${H3C.ikeAuth7[pre.ike.integ]}`);
+    sc.c(` encryption-algorithm ${CLI_MAP.enc7[pre.ike.enc]}`);
+    sc.c(` authentication-algorithm ${CLI_MAP.ikeAuth7[pre.ike.integ]}`);
     sc.c(` dh group${pre.ike.dh}`);
     sc.c(' authentication-method pre-share');
     sc.c(' sa duration 86400');
@@ -150,9 +150,9 @@ function genComware7(state, site) {
   } else {
     sc.note('2. IKEv2 提议 / 策略 / 密钥 / profile');
     sc.c(`ikev2 proposal ${NAME}`);
-    sc.c(` encryption ${H3C.enc7[pre.ike.enc]}`);
-    sc.c(` integrity ${H3C.ikev2Integ[pre.ike.integ]}`);
-    sc.c(` prf ${H3C.ikev2Integ[pre.ike.integ]}`);
+    sc.c(` encryption ${CLI_MAP.enc7[pre.ike.enc]}`);
+    sc.c(` integrity ${CLI_MAP.ikev2Integ[pre.ike.integ]}`);
+    sc.c(` prf ${CLI_MAP.ikev2Integ[pre.ike.integ]}`);
     sc.c(` dh group${pre.ike.dh}`);
     sc.c('quit');
     sc.c(`ikev2 policy ${NAME}`);
@@ -182,8 +182,8 @@ function genComware7(state, site) {
   sc.c(`ipsec transform-set ${NAME}`);
   sc.c(' encapsulation-mode tunnel');
   sc.c(' protocol esp');
-  sc.c(` esp encryption-algorithm ${H3C.enc7[pre.esp.enc]}`);
-  sc.c(` esp authentication-algorithm ${H3C.espAuth[pre.esp.integ]}`);
+  sc.c(` esp encryption-algorithm ${CLI_MAP.enc7[pre.esp.enc]}`);
+  sc.c(` esp authentication-algorithm ${CLI_MAP.espAuth[pre.esp.integ]}`);
   if (pre.esp.pfs) sc.c(` pfs dh-group${pre.esp.pfs}`);
   else sc.c(' undo pfs', true);
   sc.c('quit');
@@ -250,8 +250,8 @@ function genComware5(state, site) {
   sc.note('2. IKE');
   sc.c(`ike local-name ${p.localId}`);
   sc.c(`ike proposal ${IKE_PROPOSAL_NO}`);
-  sc.c(` encryption-algorithm ${H3C.enc5Ike[pre.ike.enc]}`);
-  sc.c(` authentication-algorithm ${H3C.ikeAuth5[pre.ike.integ]}`);
+  sc.c(` encryption-algorithm ${CLI_MAP.enc5Ike[pre.ike.enc]}`);
+  sc.c(` authentication-algorithm ${CLI_MAP.ikeAuth5[pre.ike.integ]}`);
   sc.c(` dh group${pre.ike.dh}`);
   sc.c(' authentication-method pre-share');
   sc.c(' sa duration 86400');
@@ -276,8 +276,8 @@ function genComware5(state, site) {
   sc.c(`ipsec proposal ${NAME}`);
   sc.c(' encapsulation-mode tunnel');
   sc.c(' transform esp');
-  sc.c(` esp encryption-algorithm ${H3C.enc5Esp[pre.esp.enc]}`);
-  sc.c(` esp authentication-algorithm ${H3C.espAuth[pre.esp.integ]}`);
+  sc.c(` esp encryption-algorithm ${CLI_MAP.enc5Esp[pre.esp.enc]}`);
+  sc.c(` esp authentication-algorithm ${CLI_MAP.espAuth[pre.esp.integ]}`);
   sc.c('quit');
   sc.c(`ipsec policy ${NAME} 10 isakmp`);
   sc.c(` security acl ${p.acl}`);
@@ -314,14 +314,14 @@ function genComware5(state, site) {
   return sc;
 }
 
-// ER 系列：生成 Web 界面逐项填写指南
+// Web 模板：生成 Web 界面逐项填写指南
 function genErGuide(state, site) {
   const p = siteParams(state, site);
   const pre = PRESETS[p.preset];
-  const L = H3C.label;
-  // The ER3208G3-X Web profile shares its exact menu labels with Relay.
+  const L = CLI_MAP.label;
+  // The 站点网关 Web profile shares its exact menu labels with Relay.
   const sections = p.ike === 2 && p.preset === 'strong' && /^WAN[1-9]$/i.test(p.wan)
-    ? er3208Guide({name: NAME, wan: p.wan, host: p.hubAddr || '请填写云端地址',
+    ? webGuide({name: NAME, wan: p.wan, host: p.hubAddr || '请填写云端地址',
         psk:p.psk, siteId:p.localId, hubId:p.hubId, local:p.local, remote:p.remote})
     : [
     {
@@ -370,14 +370,14 @@ function genErGuide(state, site) {
     {
       title: '保活（可选，但强烈建议）',
       rows: [
-        ['说明', `云端无法主动连接 H3C。请在 ER 上开启“隧道保活/自动连接”，或在内网放一台设备定时 ping ${p.hubIp}`],
+        ['说明', `云端无法主动连接站点网关。请在网关上开启“隧道保活/自动连接”，或在内网放一台设备定时 ping ${p.hubIp}`],
       ],
     },
   ];
   const text = sections
     .map((s) => [`【${s.title}】`, ...s.rows.map(([k, v]) => `  ${k}: ${v}`)].join('\n'))
     .join('\n\n');
-  return { sections, text: `# IPsec Panel 生成 · 站点 ${site.name} · ER 系列 Web 配置指南\n# 配置指纹 ${configHash(state, site)}\n\n${text}\n` };
+  return { sections, text: `# IPsec Panel 生成 · 站点 ${site.name} · Web 配置指南\n# 配置指纹 ${configHash(state, site)}\n\n${text}\n` };
 }
 
 function generate(state, site) {

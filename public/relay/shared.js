@@ -43,16 +43,16 @@ function planner() {
     pilot = values.mode === 'pilot';
   const check = (n, l) =>
     `<label class="tick full"><input type="checkbox" name="${n}" ${(n === 'owner' ? values.owner === 'released' : values[n]) ? 'checked' : ''}>${l}</label>`;
-  return `<div class="notice">ER3208G3-X · 预览和保存草案不会下发配置。云端部署后，仍需在 H3C 管理页填写参数。</div>
+  return `<div class="notice">预览和保存草案不会下发配置。云端部署后，仍需在站点网关管理页填写参数。</div>
  <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${typeof snapshot !== 'undefined' && snapshot?.updates ? button('mode:parallel', '并行接入', '', values.mode === 'parallel' ? 'on' : '') : ''}${button('mode:cutover', '正式切换', '', values.mode === 'cutover' ? 'on' : '')}</div></div>
  ${values.mode === 'parallel' ? '<div class="notice">并行接入 · 仅新地址池经 WAN1。原服务器和旧旁路由保持运行。</div>' : ''}
  <form class="fields grid" id="params" style="margin-top:18px">
  <div class="full">${f('host', '云端公网 IP 或域名')}</div>
  ${f('siteId', '本端 FQDN')}${f('hubId', '云端 FQDN')}
- ${f('office', '办公网 · WAN1 隧道')}${f('studio', '演播室 · WAN2 直连')}
- ${f('pool', 'OpenVPN 地址池')}${f('home', '家庭网络')}
+ ${f('office', '主网 · WAN1 隧道')}${f('studio', '扩展网 · WAN2 直连')}
+ ${f('pool', 'OpenVPN 地址池')}${f('home', '远端局域网')}
  <div class="full">${f('legacyHost', values.mode === 'parallel' ? '旧旁路由 IP（排除访问）' : '旧旁路由 IP（可选，用于排除测试地址）')}</div>
- <label class="full">家庭接入模式<select name="homeMode"><option value="routed">路由模式 · 保留家庭源地址</option><option value="nat" ${values.homeMode === 'nat' ? 'selected' : ''}>NAT 模式 · 使用隧道地址</option></select></label>
+ <label class="full">远端接入模式<select name="homeMode"><option value="routed">路由模式 · 保留远端源地址</option><option value="nat" ${values.homeMode === 'nat' ? 'selected' : ''}>NAT 模式 · 使用隧道地址</option></select></label>
  ${
    pilot
      ? f('pilotHost', '独立测试主机 IP') +
@@ -61,8 +61,8 @@ function planner() {
      : check(
          'owner',
          values.mode === 'parallel'
-           ? '已核实旧服务器独立运行，旧池回程保留，新池经 H3C'
-           : '已解除旧 OpenVPN 对办公网的接管并核对回程',
+           ? '已核实旧服务器独立运行，旧池回程保留，新池经站点网关'
+           : '已解除旧 OpenVPN 对主网的接管并核对回程',
        ) +
        check(
          'acl',
@@ -72,7 +72,7 @@ function planner() {
        )
  }
  </form></section>
- <section class="panel pad"><h2>配置预览</h2><div class="planout"><div class="switch">${['H3C 指南', '云端草案', '路由路径'].map((t, i) => button('tab:' + i, t, '', i === tab ? 'on' : '')).join('')}</div></div><div id="result"></div></section></div>`;
+ <section class="panel pad"><h2>配置预览</h2><div class="planout"><div class="switch">${['网关指南', '云端草案', '路由路径'].map((t, i) => button('tab:' + i, t, '', i === tab ? 'on' : '')).join('')}</div></div><div id="result"></div></section></div>`;
 }
 function bindPlan() {
   $('planfile').onchange = (e) => importPlan(e.target.files[0]);
@@ -230,7 +230,7 @@ async function importPlan(file) {
     render();
     toast(
       raw.studio
-        ? '已导入 211 草案。227 授权仅作备份，请在网关管理单独确认。'
+        ? '已导入主网草案。扩展网授权仅作备份，请在网关管理单独确认。'
         : '已导入，切换前需重新确认现网条件。',
     );
   } catch (e) {

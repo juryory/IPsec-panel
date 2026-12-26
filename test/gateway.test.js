@@ -15,7 +15,7 @@ const cut = { ...input, mode: 'cutover', owner: 'released', acl: true };
 const access = {
   interface: 'tun0',
   statusFile: '/run/openvpn/status',
-  rules: [{ from: '10.8.0.9', to: '10.20.1.10', protocol: 'tcp', port: 443 }],
+  rules: [{ from: '10.48.0.9', to: '10.20.1.10', protocol: 'tcp', port: 443 }],
 };
 const id = 'aabbccddeeff';
 const installed = (child) => ({
@@ -71,8 +71,8 @@ test('pilot firewall requires IPsec for ICMP, with no forwarding or broad NAT', 
 });
 test('cutover requires explicit service grants and an OpenVPN interface', () => {
   for (const bad of [
-    { from: '10.8.0.0' },
-    { from: '10.8.0.255' },
+    { from: '10.48.0.0' },
+    { from: '10.48.0.255' },
     { to: '192.168.30.3' },
     { to: '10.20.1.255' },
     { port: 0 },
@@ -92,7 +92,7 @@ test('cutover requires explicit service grants and an OpenVPN interface', () => 
 });
 test('route preflight refuses covering and more specific routes, preserves default and studio', () => {
   assert.equal(routeConflicts(p, [{ dst: 'default' }, { dst: input.studio }]).length, 0);
-  assert.equal(routeConflicts(p, [{ dst: input.office }, { dst: '10.99.0.0/24' }]).length, 2);
+  assert.equal(routeConflicts(p, [{ dst: input.office }, { dst: '10.90.0.0/24' }]).length, 2);
   assert.equal(routeConflicts(compile(cut, access), [{ dst: input.pilotHost, dev: 'tun0' }]).length, 1);
 });
 test('partial negotiation and mismatched identities do not count as installed', () => {

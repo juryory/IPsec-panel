@@ -17,7 +17,8 @@ const GatewayUI = (() => {
   const note = (msg) => '<div class="notice">' + h(msg) + '</div>';
   const error = (msg) => '<div role="alert" class="notice warn">' + h(msg) + '</div>';
   const labels = {
-    studio: '调整 227 远程访问',
+    permissions: '调整设备权限',
+    studio: '调整扩展网远程访问',
     restart: '重启网关服务',
     up: '部署网关',
     down: '停用并保留配置',
@@ -32,12 +33,12 @@ const GatewayUI = (() => {
     restart:
       '将重启专用服务器的 strongSwan 和状态采集服务。所有 IPsec 连接会中断，需要等分支重新协商。面板保持在线。',
     down: '将终止当前 IPsec 连接并撤下本实例规则。原配置和 PSK 会保留在服务器，供重新启用。',
-    resume: '将重新检查网络并加载原配置，H3C 可继续使用原 PSK。',
+    resume: '将重新检查网络并加载原配置，站点网关可继续使用原 PSK。',
     forget: '将永久删除暂停的配置及其 PSK，此操作无法撤销。',
     repair: '将尝试恢复服务重启前的配置，或完成上次中断的清理。',
     psk: '仅在当前页面显示 30 秒。请在受信设备上查看，勿截图或转发。',
     rekey: '发起子隧道换钥，不改变 PSK。完成后请对比子隧道编号并再次验证流量。',
-    rotate: '将中断当前隧道并生成新 PSK。请确保能通过其他路径登录 H3C。成功后需在 H3C 同步新密钥。',
+    rotate: '将中断当前隧道并生成新 PSK。请确保能通过其他路径登录站点网关。成功后需在站点网关同步新密钥。',
   };
   const ruleRow = (r, i, studioMembers = null) => {
     const parallel = studioMembers !== null || values.mode === 'parallel';
@@ -78,7 +79,7 @@ const GatewayUI = (() => {
         : text('from', '来源 IP', r.from)) +
       text(
         'to',
-        studioMembers ? '设备 IP 或演播室网段' : parallel ? '设备 IP 或办公网段' : '办公设备 IP',
+        studioMembers ? '设备 IP 或扩展网段' : parallel ? '设备 IP 或主网段' : '主网设备 IP',
         r.to,
       ) +
       '<label>协议<select data-n="' +
@@ -139,7 +140,7 @@ const GatewayUI = (() => {
           ' 授权整段。ALL 允许全部协议，旧旁路由始终排除。未授权流量默认拒绝。</p><small id="gw-source-note">' +
           h(options.ovNote || '正在获取成员…') +
           '</small>'
-        : '<p>仅允许指定来源访问单台办公设备。未匹配的转发将被拒绝。</p>' +
+        : '<p>仅允许指定来源访问单台主网设备。未匹配的转发将被拒绝。</p>' +
           '<div class="grid fields">' +
           field('interface', 'OpenVPN 接口', options.interfaces) +
           field('statusFile', '已检测的状态文件', options.files) +
@@ -235,14 +236,14 @@ const GatewayUI = (() => {
         ],
         ['云端对端', v.host],
         ['网关出口', 'WAN1 · IKEv2'],
-        ['办公侧', v.mode === 'pilot' ? v.pilotHost + '/32' : v.office],
+        ['主网', v.mode === 'pilot' ? v.pilotHost + '/32' : v.office],
         [
           '云端侧',
           v.mode === 'pilot'
             ? v.probe + '/32'
             : [v.pool, ...(v.homeMode === 'routed' ? [v.home] : [])].join('，'),
         ],
-        ['演播室直连', v.studio + ' · WAN2'],
+        ['扩展网直连', v.studio + ' · WAN2'],
       ]) +
       (config.access
         ? kv([
@@ -278,7 +279,7 @@ const GatewayUI = (() => {
     const mount = drawers.querySelector('.drawbody');
     const before = await read();
     if (!drawers.open || mount !== drawers.querySelector('.drawbody')) return;
-    const router = data.active.studio?.router || '227 爱快的 LAN 地址';
+    const router = data.active.studio?.router || '扩展网关的 LAN 地址';
     mount.innerHTML =
       note('只读取 IPsec 计数，不发起测速。测试期间请暂停其他远程大流量。') +
       '<h3>1 · 已记录基线 ' +
@@ -288,14 +289,14 @@ const GatewayUI = (() => {
         ['子隧道', '接收', '发送'],
         before.children.map((c) => [h(c.id), bytes(c.rx), bytes(c.tx)]),
       ) +
-      '<h3>2 · 在 211 电脑测试</h3><p>断开测试电脑上的 VPN，在 ' +
+      '<h3>2 · 在主网电脑测试</h3><p>断开测试电脑上的 VPN，在 ' +
       h(router) +
-      ' 临时启用局域网吞吐测试服务端。用兼容的 iPerf3 客户端反向限速测试 10 秒，同时观察 H3C WAN2 接收流量。测试后关闭服务端。</p>' +
-      '<p>若使用默认端口，可将下方的地址替换为实际爱快 LAN 地址。不要对公网开放测速端口。</p>' +
+      ' 临时启用局域网吞吐测试服务端。用兼容的 iPerf3 客户端反向限速测试 10 秒，同时观察站点网关 WAN2 接收字节数。测试后关闭服务端。</p>' +
+      '<p>若使用默认端口，可将下方的地址替换为实际扩展网关 LAN 地址。不要对公网开放测速端口。</p>' +
       '<code>iperf3 -c ' +
-      h(data.active.studio?.router || '爱快LAN地址') +
+      h(data.active.studio?.router || '扩展网关的 LAN 地址') +
       ' -p 5201 -R -b 20M -t 10</code>' +
-      '<h3>3 · 比对增量</h3><p>20 Mbps 持续 10 秒约传输 25 MB。WAN2 接收量与实测值接近、云端增量很小，支持本地直连判断。若云端同量级增长，先排查其他成员流量。本次不能替代 LinkPi 实测。</p>' +
+      '<h3>3 · 比对增量</h3><p>20 Mbps 持续 10 秒约传输 25 MB。WAN2 接收量与实测值接近、云端增量很小，支持本地直连判断。若云端同量级增长，先排查其他成员流量。本次不能替代实际业务验证。</p>' +
       '<button class="btn primary" id="studio-finish">读取结束计数</button><div id="studio-delta" aria-live="polite"></div>';
     const finish = $('studio-finish'),
       result = $('studio-delta');
@@ -333,31 +334,31 @@ const GatewayUI = (() => {
     const { studio: s, values: v } = c;
     const status = c.studioPending ? '待恢复' : s ? '已开启' : '已关闭';
     return panel(
-      '227 演播室 · 远程访问',
+      '扩展网 · 远程访问',
       (c.studioPending ? error('上次变更尚未完成，请先点击「恢复状态」。') : '') +
         '<div class="studio-pair">' +
         kv([
-          ['211 办公网', coverageText(g.coverage?.[0])],
+          ['主网', coverageText(g.coverage?.[0])],
           [v.studio + ' · WAN2', s ? coverageText(g.coverage?.[1]) : '仅本地直连'],
         ]) +
         '</div>' +
         (s
           ? table(
-              ['授权成员 IP', '演播室目标', '服务'],
+              ['授权成员 IP', '扩展网目标', '服务'],
               s.rules.map((r) => [
                 h(r.from),
                 h(r.to),
                 h(r.protocol.toUpperCase() + (r.port ? ' / ' + r.port : '')),
               ]),
             )
-          : '<p>默认关闭。沿用 211 的 WAN1 隧道，单独授权远程成员。不会向其他成员推送演播室路由。</p>') +
+          : '<p>默认关闭。沿用主网的 WAN1 隧道，单独授权远程成员。不会向其他成员推送扩展网路由。</p>') +
         (c.studioPending
           ? ''
           : strip(
               op('studio-compare', '本地路径对照', 'activity') +
-                op('studio-config', s ? '编辑授权' : '配置并开启 227', 'plan', true) +
+                op('studio-config', s ? '编辑授权' : '配置并开启扩展网', 'plan', true) +
                 (s
-                  ? op('studio-guide', 'H3C 与爱快指南', 'copy') + op('studio-off', '关闭 227')
+                  ? op('studio-guide', '网关配置指南', 'copy') + op('studio-off', '关闭扩展网')
                   : ''),
             )),
       badge(!!s && !c.studioPending, status, status),
@@ -370,52 +371,52 @@ const GatewayUI = (() => {
       return address + '/' + mask.join('.');
     };
     return (
-      '<h3>1 · H3C 只在原 WAN1 策略中追加一条 IP 保护流</h3>' +
+      '<h3>1 · 站点网关只在原 WAN1 策略中追加一条 IP 保护流</h3>' +
       kv([
-        ['保留 211', v.office + ' → ' + v.pool],
+        ['保留主网', v.office + ' → ' + v.pool],
         ['新增本端', dotted(v.studio)],
         ['新增对端', dotted(v.pool)],
       ]) +
-      '<p>保留 PSK 和 WAN2 直连。H3C 保存策略可能重新协商，请避开直播并从本地操作。</p>' +
-      '<h3>2 · 227 爱快回程</h3>' +
+      '<p>保留 PSK 和 WAN2 直连。站点网关保存策略可能重新协商，请避开业务高峰期并从本地操作。</p>' +
+      '<h3>2 · 扩展网关回程</h3>' +
       kv([
-        ['爱快 LAN', s.router],
+        ['扩展网关 LAN', s.router],
         ['目的网段', v.pool],
-        ['下一跳 · H3C WAN2', s.wan2],
+        ['下一跳 · 站点网关 WAN2', s.wan2],
       ]) +
-      '<p>保留成员源地址且缺少回程时，才在爱快经相应 LAN 添加上面这条静态路由。若已转换为 WAN2 地址，无需重复添加。不改默认路由。</p>' +
-      '<h3>3 · 验收与撤回</h3><p>仅让已授权的外网成员重连 VPN。验证目标端口、未授权访问被拒绝、211 设备和本地 SRT 收流。关闭时先在面板关闭 227，再移除新增保护流及本次新增的回程。</p>'
+      '<p>保留成员源地址且缺少回程时，才在扩展网关经相应 LAN 添加上面这条静态路由。若已转换为 WAN2 地址，无需重复添加。不改默认路由。</p>' +
+      '<h3>3 · 验收与撤回</h3><p>仅让已授权的外网成员重连 VPN。验证目标端口、未授权访问被拒绝、主网设备和本地业务流量。关闭时先在面板关闭扩展网，再移除新增保护流及本次新增的回程。</p>'
     );
   }
   async function studioDialog(data) {
     const v = data.active.values;
     const s = structuredClone(data.active.studio || { wan2: '', router: '', rules: [] });
-    draw('227 演播室', note('正在读取有效成员…'));
+    draw('扩展网', note('正在读取有效成员…'));
     const mount = drawers.querySelector('.drawbody');
     const ov = await send('ovStatus');
     if (!drawers.open || mount !== drawers.querySelector('.drawbody')) return;
     if (!ov.running || ov.config?.studio !== v.studio)
-      throw Error('请核对内置 OpenVPN 和演播室网段。');
+      throw Error('请核对内置 OpenVPN 和扩展网段。');
     const members = ov.members.filter((m) => !m.revoked);
     const add = () => s.rules.push({ from: '', to: '', protocol: 'tcp', port: 443 });
     if (!s.rules.length) add();
     draw(
-      '227 演播室 · 单独授权',
+      '扩展网 · 单独授权',
       note(
-        '保留 211 和 PSK。仅为所选成员在下次连接时推送路由。先试一台管理设备，不建议给导播机推送 227 路由。',
+        '保留主网和 PSK。仅为所选成员在下次连接时推送路由。先试一台管理设备，不建议给业务主机推送扩展网路由。',
       ) +
         '<form id="studio-form" class="fields">' +
         '<h3>WAN2 直连 · ' +
         h(v.studio) +
         '</h3>' +
-        field('wan2', 'H3C WAN2 实际 IPv4', s.wan2) +
-        field('router', '227 爱快 LAN 地址', s.router) +
+        field('wan2', '站点网关 WAN2 实际 IPv4', s.wan2) +
+        field('router', '扩展网关 LAN 地址', s.router) +
         '<p>确认 WAN2 已固定或保留租约。这里的地址只用于校验与生成指南，不会修改路由器。</p>' +
         '<h3>成员与服务</h3><p>目标填写单台设备 IP 或完整网段 ' +
         h(v.studio) +
-        '。ALL 允许所有端口。办公网授权不会自动继承到这里。</p>' +
+        '。ALL 允许所有端口。主网授权不会自动继承到这里。</p>' +
         '<div id="studio-rules"></div><button type="button" id="studio-add" class="btn">增加授权</button>' +
-        '<label class="tick"><input type="checkbox" required>已核对设备地址、客户端网段冲突与回程方案，当前不在直播中</label>' +
+        '<label class="tick"><input type="checkbox" required>已核对设备地址、客户端网段冲突与回程方案，当前处于维护窗口</label>' +
         '<div role="alert" id="studio-error"></div><button class="btn primary" type="submit">预览变更</button></form>',
     );
     const form = $('studio-form'),
@@ -460,7 +461,7 @@ const GatewayUI = (() => {
         return ($('studio-error').textContent = '请填写两个地址并选择有效成员和目标。');
       requestProof(
         'studio',
-        note('申请开启 227。不会自动调整 H3C 与爱快。') +
+        note('申请开启扩展网。不会自动调整两端网关。') +
           table(
             ['成员 IP', '目标', '服务'],
             s.rules.map((r) => [
@@ -475,12 +476,276 @@ const GatewayUI = (() => {
     };
   }
 
+  const areas = ['office', 'studio'];
+  const areaTitle = { office: '主网', studio: '扩展网' };
+  const scope = (rs, net) =>
+    !rs.length
+      ? '未授权'
+      : rs.some((r) => r.to === net && r.protocol === 'all')
+        ? '全网段 · ALL'
+        : rs.length + ' 条指定规则';
+  function permissionPanel(c) {
+    if (c.values.mode !== 'parallel') return '';
+    return panel(
+      '设备权限',
+      c.permissionsPending
+        ? error('上次调整未完成，请先点击「恢复状态」。')
+        : '<p>每个 VPN 成员独立授权。新成员默认禁止访问。共享网关使用独立证书，勿与手机共用。</p>' +
+            strip(
+              op('permissions', '管理设备权限', 'access', true) +
+                op('local', '本地单向访问指南', 'copy') +
+                op('home', '共享网关接入指南', 'copy'),
+            ),
+    );
+  }
+  function showLocal(c) {
+    draw(
+      '主网与扩展网 · 本地单向访问',
+      note('本地通信经站点网关的 WAN2 直连，Relay 看不到本地会话。下列限制需在现场核实。') +
+        kv([
+          ['允许主动连接', c.values.office + ' → ' + c.values.studio],
+          ['仅允许已有会话的回包', '扩展网 → 主网'],
+          ['站点网关 WAN2', c.studio?.wan2 || '请核对'],
+        ]) +
+        '<h3>在站点网关上检查</h3><p>保留 WAN2 NAT 和本地路由。确认 WAN2 入站仅允许已建立连接的回包，阻止从该口向主网新建连接。另查 WAN2 管理入口、端口映射、DMZ 和 UPnP。若界面不能区分连接状态，先不要添加双向或整段拒绝规则。</p>' +
+        '<h3>维护窗口内验证</h3><p>先在主网访问扩展网服务并确认回包。再用未连 VPN 的扩展网电脑访问主网已知在线服务，检查站点网关拒绝记录。只看到超时还需排除缺少路由或服务未启动。</p>',
+    );
+  }
+  function showHome(c) {
+    const v = c.values;
+    draw(
+      '共享网关 · 统一拨号',
+      note('多个终端共用隧道地址时，授权会覆盖所有经该地址接入的终端，包括访客和智能设备。') +
+        kv([
+          ['远端 LAN', v.home],
+          ['主网', v.office],
+          ['扩展网', c.studio ? v.studio : '未开启'],
+        ]) +
+        '<h3>1 · 新建独立成员</h3><p>在「OpenVPN 服务」点击「添加共享网关」，下载专用配置。请在共享网关中核对证书、tls-crypt 和加密算法兼容性。若固件不支持，请停止配置，保留现有安全设置。</p>' +
+        '<h3>2 · 仅转发授权目标</h3><p>使用 TUN 和服务端推送的内网路由。保留远端默认上网线路，确认拨号接口能将终端源地址转换为固定 VPN 地址。访客网络和不可信设备请在共享网关侧隔离。</p>' +
+        '<h3>3 · 确认权限</h3><p>在设备权限中选择共享网关，分别设置主网和扩展网。先授权访问一台目标设备，重拨后验证允许与拒绝。不要从远端局域网映射管理端口到公网。</p>',
+    );
+  }
+  async function permissionDialog(data, memberID = null) {
+    if (
+      data?.active?.values?.mode !== 'parallel' ||
+      data.active.permissionsPending ||
+      data.active.studioPending
+    )
+      throw Error('请先在网关管理中核对并行接入并完成未结束的变更。');
+    const c = data.active,
+      v = c.values;
+    draw('设备权限', note('正在读取成员…'));
+    const mount = drawers.querySelector('.drawbody');
+    const ov = await send('ovStatus');
+    if (!drawers.open || mount !== drawers.querySelector('.drawbody')) return;
+    if (!ov.running || ov.config?.pool !== v.pool) throw Error('请核实内置 OpenVPN 服务和地址池。');
+    const grants = (ip, k) =>
+      (k === 'office' ? c.access : c.studio)?.rules.filter((r) => r.from === ip) || [];
+    const members = ov.members.filter(
+      (m) => !m.revoked || areas.some((k) => grants(m.ip, k).length),
+    );
+    const list = () => {
+      draw(
+        '设备权限',
+        note('只修改选中成员的权限。主网与扩展网分别生效，未授权的访问默认拒绝。') +
+          (members.length
+            ? table(
+                ['成员', '主网', '扩展网', ''],
+                members.map((m, i) => [
+                  h(m.name) +
+                    '<br><small>' +
+                    h(m.ip) +
+                    ' · ' +
+                    (m.revoked ? '已撤销' : m.online ? '在线' : '离线') +
+                    '</small>',
+                  scope(grants(m.ip, 'office'), v.office),
+                  c.studio ? scope(grants(m.ip, 'studio'), v.studio) : '已关闭',
+                  '<button class="btn" data-member="' +
+                    i +
+                    '">' +
+                    (m.revoked ? '清理' : '编辑') +
+                    '</button>',
+                ]),
+              )
+            : '<p>请先在 OpenVPN 服务中新建成员。</p>'),
+      );
+      drawers
+        .querySelectorAll('[data-member]')
+        .forEach((b) => (b.onclick = () => editor(members[+b.dataset.member])));
+    };
+    const editor = (m) => {
+      const changes = {
+        ip: m.ip,
+        office: structuredClone(grants(m.ip, 'office')),
+        studio: structuredClone(grants(m.ip, 'studio')),
+      };
+      draw(
+        '编辑设备权限',
+        kv([
+          ['成员', m.name],
+          ['固定 IP', m.ip],
+        ]) +
+          note(
+            m.revoked
+              ? '成员已撤销，仅可清空原权限。'
+              : '全网段会开放所有服务，包括管理入口。主网始终排除旧旁路由 ' + v.legacyHost + '。',
+          ) +
+          '<form id="rights-form" class="fields">' +
+          areas
+            .map(
+              (k) =>
+                '<h3>' +
+                areaTitle[k] +
+                ' · ' +
+                h(v[k]) +
+                '</h3>' +
+                (k === 'studio' && !c.studio
+                  ? '<p>扩展网尚未启用。请先在网关管理开启。</p>'
+                  : '<label>访问范围<select id="scope-' +
+                    k +
+                    '"><option value="none">禁止访问</option>' +
+                    (m.revoked
+                      ? ''
+                      : '<option value="specific">指定设备或服务</option><option value="all">全网段 · 全部协议</option>') +
+                    '</select></label><div id="targets-' +
+                    k +
+                    '"></div>'),
+            )
+            .join('') +
+          '<div role="alert" id="rights-error"></div><div class="gw-actions"><button type="button" class="btn" id="rights-back">返回列表</button><button type="submit" class="btn primary">预览变更</button></div></form>',
+      );
+      $('rights-back').onclick = list;
+      for (const k of areas) {
+        const sel = $('scope-' + k),
+          root = $('targets-' + k);
+        if (!sel) continue;
+        const rs = changes[k];
+        const add = () => rs.push({ from: m.ip, to: '', protocol: 'tcp', port: 443 });
+        sel.value =
+          m.revoked || !rs.length
+            ? 'none'
+            : rs.length === 1 && rs[0].to === v[k] && rs[0].protocol === 'all'
+              ? 'all'
+              : 'specific';
+        const render = () => {
+          if (sel.value !== 'specific') {
+            root.innerHTML = '';
+            return;
+          }
+          if (!rs.length) add();
+          root.innerHTML =
+            rs.map((r, i) => ruleRow(r, i, [m])).join('') +
+            '<button type="button" class="btn add">增加规则</button>';
+          root.querySelectorAll('.gw-rule').forEach((row, i) => {
+            row.querySelector('label').remove();
+            row.querySelector('label').firstChild.textContent = '目标 IP 或 ' + v[k];
+            const b = row.querySelector('button');
+            b.type = 'button';
+            b.removeAttribute('data-do');
+            b.onclick = () => {
+              rs.splice(i, 1);
+              if (!rs.length) sel.value = 'none';
+              render();
+            };
+          });
+          const b = root.querySelector('.add');
+          b.disabled = rs.length >= 64;
+          b.onclick = () => {
+            add();
+            render();
+          };
+        };
+        root.oninput = (e) => {
+          const { n, k: key } = e.target.dataset;
+          if (!key) return;
+          const r = rs[n];
+          r[key] = key === 'port' ? Number(e.target.value) : e.target.value.trim();
+          if (key === 'protocol') {
+            r.port = ['tcp', 'udp'].includes(r.protocol) ? 443 : null;
+            render();
+          }
+        };
+        sel.onchange = () => {
+          if (
+            sel.value === 'specific' &&
+            rs.length === 1 &&
+            rs[0].to === v[k] &&
+            rs[0].protocol === 'all'
+          )
+            rs.splice(0, 1);
+          render();
+        };
+        render();
+      }
+      $('rights-form').onsubmit = (e) => {
+        e.preventDefault();
+        const payload = { ip: m.ip },
+          rows = [];
+        for (const k of areas) {
+          const mode = $('scope-' + k)?.value;
+          const rs = (payload[k] =
+            mode === 'all'
+              ? [{ from: m.ip, to: v[k], protocol: 'all', port: null }]
+              : mode === 'specific'
+                ? changes[k]
+                : []);
+          if (
+            rs.some(
+              (r) =>
+                !r.to ||
+                (['tcp', 'udp'].includes(r.protocol) &&
+                  (!Number.isInteger(r.port) || r.port < 1 || r.port > 65535)),
+            )
+          )
+            return ($('rights-error').textContent = '请核对目标地址和服务端口。');
+          rows.push([
+            areaTitle[k],
+            scope(grants(m.ip, k), v[k]),
+            rs
+              .map((r) =>
+                h(r.to + ' · ' + r.protocol.toUpperCase() + (r.port ? ' / ' + r.port : '')),
+              )
+              .join('<br>') || '禁止访问',
+          ]);
+        }
+        requestProof(
+          'permissions',
+          kv([
+            ['成员', m.name],
+            ['固定 IP', m.ip],
+          ]) +
+            table(['区域', '原权限', '新权限'], rows) +
+            (areas.some(
+              (k) =>
+                (k === 'office' || c.studio) &&
+                !payload[k].length &&
+                !(k === 'office' ? c.access : c.studio).rules.some((r) => r.from !== m.ip),
+            )
+              ? note(
+                  '该区域将没有任何授权。回退至 3.3 前请备份并关闭扩展网，确认主网至少有一条有效授权。',
+                )
+              : '') +
+            note(
+              '保存后云端立即执行。扩展网目标变动后请让该成员重连。原有隧道、密钥和本地业务路由保持不变。',
+            ),
+          { target: data.target, changes: payload },
+        );
+      };
+    };
+    if (memberID) {
+      const member = members.find((m) => m.id === memberID);
+      if (!member) throw Error('未找到当前成员，请刷新后重试。');
+      editor(member);
+    } else list();
+  }
+
   function body(data) {
     const { active, paused, health: g } = data;
     const c = active || paused;
     if (!c)
       return panel(
-        '开始 H3C 联调',
+        '开始站点网关联调',
         '<p>先在接入配置中填写测试电脑和云端探测地址，再预检和部署。两端各使用一个 /32 地址。</p>' +
           strip(
             go('plan', '配置接入') +
@@ -498,13 +763,13 @@ const GatewayUI = (() => {
           : good
             ? '隧道已建立'
             : g.phase === 'waiting'
-              ? '等待 H3C 连接'
+              ? '等待站点网关连接'
               : '待核对';
     const header = panel(
       paused ? '暂停的配置' : '当前配置',
       summary(c) +
         strip(
-          op('guide', 'H3C 填写指南', 'copy', true) +
+          op('guide', '网关填写指南', 'copy', true) +
             op('edit', '载入编辑', 'plan') +
             op('backup', '备份配置', 'down'),
         ),
@@ -549,7 +814,7 @@ const GatewayUI = (() => {
       header +
       view +
       '</div>' +
-      (active ? studioPanel(c, g) : '') +
+      (active ? permissionPanel(c) + studioPanel(c, g) : '') +
       (g.children?.length
         ? box(
             '子隧道',
@@ -614,7 +879,7 @@ const GatewayUI = (() => {
           if (!drawers.open || form !== $('gw-confirm') || document.hidden) return;
           draw(
             '预共享密钥',
-            note('30 秒后自动隐藏。请粘贴到 H3C 的预共享密钥字段。') +
+            note('30 秒后自动隐藏。请粘贴到站点网关的预共享密钥字段。') +
               '<pre id="visible-key"></pre>' +
               strip(op('copy', '复制密钥', 'copy')),
           );
@@ -634,17 +899,17 @@ const GatewayUI = (() => {
             : action === 'rekey'
               ? '换钥请求已提交。原子隧道编号 ' + result.previous.join('、') + '，请刷新后比对。'
               : action === 'rotate'
-                ? '已更换 PSK，请查看并同步至 H3C。'
+                ? '已更换 PSK，请查看并同步至站点网关。'
                 : action === 'up'
                   ? result.reuse
-                    ? '授权已更新，H3C 原有参数和 PSK 继续有效。'
-                    : '已加载配置，请按 H3C 填写指南设置设备。'
+                    ? '授权已更新，站点网关原有参数和 PSK 继续有效。'
+                    : '已加载配置，请按网关填写指南设置设备。'
                   : labels[action] + '完成。';
         if (action === 'studio' && result.enabled && info?.active)
-          draw('227 已配置 · 设备操作指南', studioGuide(info.active.values, sendBody.studio));
+          draw('扩展网已配置 · 设备操作指南', studioGuide(info.active.values, sendBody.studio));
         toast(
           action === 'studio' && !result.enabled
-            ? '227 云端权限已关闭。请让相关成员重连。'
+            ? '扩展网云端权限已关闭。请让相关成员重连。'
             : message,
         );
         if (view === 'gateway') await fetchStatus();
@@ -691,10 +956,10 @@ const GatewayUI = (() => {
       ) +
         (check.warning ? error(check.warning) : '') +
         (check.reuse
-          ? note('正式站点参数未变，保留 H3C 策略名称和原 PSK。')
+          ? note('正式站点参数未变，保留站点网关策略名称和原 PSK。')
           : before.paused
-            ? error('成功部署将替换暂停的配置和原 PSK，需同步更新 H3C。')
-            : note('部署后请在 H3C 的 Web 页面填写参数。')) +
+            ? error('成功部署将替换暂停的配置和原 PSK，需同步更新站点网关。')
+            : note('部署后请在站点网关的 Web 页面填写参数。')) +
         summary(payload),
       { ticket: check.ticket },
     );
@@ -738,6 +1003,16 @@ const GatewayUI = (() => {
     }
     if (!info) return;
     const config = info.active || info.paused;
+    if (id === 'local' && info.active) return showLocal(info.active);
+    if (id === 'home' && info.active) return showHome(info.active);
+    if (id === 'permissions' && info.active) {
+      try {
+        await permissionDialog(info);
+      } catch (e) {
+        draw('设备权限', error(e.message));
+      }
+      return;
+    }
     if (id === 'studio-compare' && info.active) {
       try {
         await compareStudio(info);
@@ -750,17 +1025,17 @@ const GatewayUI = (() => {
       try {
         await studioDialog(info);
       } catch (e) {
-        draw('227 演播室', error(e.message));
+        draw('扩展网', error(e.message));
       }
       return;
     }
     if (id === 'studio-guide' && config?.studio)
-      return draw('227 · 设备配置指南', studioGuide(config.values, config.studio));
+      return draw('扩展网 · 设备配置指南', studioGuide(config.values, config.studio));
     if (id === 'studio-off' && config?.studio)
       return requestProof(
         'studio',
         note(
-          '仅撤销 227 的全部授权和路由推送。211 规则和 PSK 保留。请让相关成员重连，并在维护窗口移除 H3C 的第二条保护流和本次新增的爱快回程。',
+          '仅撤销扩展网的全部授权和路由推送。主网规则和 PSK 保留。请让相关成员重连，并在维护窗口移除站点网关的第二条保护流和本次新增的扩展网关回程。',
         ),
         { target: info.target, studio: null },
       );
@@ -778,8 +1053,8 @@ const GatewayUI = (() => {
     }
     if (id === 'guide' && config) {
       draw(
-        'H3C 填写指南',
-        note('ER3208G3-X · 请在 H3C 的 Web 管理页面按顺序填写。WAN2 的直播路径保持本地直连。') +
+        '网关填写指南',
+        note('请在站点网关的 Web 管理页面按顺序填写。WAN2 的本地路径保持本地直连。') +
           config.steps
             .map((step, i) => '<h3>' + (i + 1) + ' · ' + h(step.title) + '</h3>' + kv(step.rows))
             .join('') +
@@ -844,6 +1119,7 @@ const GatewayUI = (() => {
     run,
     backup,
     fetchStatus,
+    permissionDialog,
     bindPlanAccess,
     clearSecret,
     reset() {

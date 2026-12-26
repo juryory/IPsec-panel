@@ -1,5 +1,5 @@
 'use strict';
-// 站点隧道的算法预设：strongSwan 与 H3C 两边使用同一份定义，避免手工填错
+// 站点隧道的算法预设：strongSwan 与站点网关两边使用同一份定义，避免手工填错
 
 const PRESETS = {
   strong: {
@@ -32,8 +32,8 @@ function swanEsp(preset) {
   return p.pfs ? `${p.enc}-${p.integ}-${DH_MODP[p.pfs]}` : `${p.enc}-${p.integ}`;
 }
 
-// H3C 命名
-const H3C = {
+// 站点网关命名
+const CLI_MAP = {
   enc7: { aes128: 'aes-cbc-128', aes256: 'aes-cbc-256' }, // Comware V7 IKE / ESP / IKEv2 通用
   enc5Ike: { aes128: 'aes-cbc 128', aes256: 'aes-cbc 256' },
   enc5Esp: { aes128: 'aes 128', aes256: 'aes 256' },
@@ -48,4 +48,4 @@ const H3C = {
 const RW_IKE = 'aes256-sha256-modp2048, aes256-sha256-ecp256, aes256gcm16-prfsha256-ecp256, aes128-sha256-modp2048, aes256-sha1-modp2048, aes256-sha1-modp1024, default';
 const RW_ESP = 'aes256-sha256, aes256gcm16, aes128-sha256, aes256-sha1, aes128-sha1, default';
 
-module.exports = { PRESETS, DH_MODP, swanIke, swanEsp, H3C, RW_IKE, RW_ESP };
+module.exports = { PRESETS, DH_MODP, swanIke, swanEsp, CLI_MAP, RW_IKE, RW_ESP };

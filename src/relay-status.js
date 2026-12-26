@@ -89,9 +89,9 @@ function checkConflicts(p, state, ovpn, snapshot, time, interval) {
           const nets = [ch.localTs, ch.remoteTs].flat().map(parseCidr);
           if (nets.some((n) => !n)) warnings.add('有无法解析的运行中选择器，请核对隧道明细。');
           if (nets.some((n) => n && cidrOverlap(n, studio)))
-            warnings.add('现有隧道的选择器覆盖演播室网段，请核对直连路径。');
+            warnings.add('现有隧道的选择器覆盖扩展网段，请核对直连路径。');
           if (nets.some((n) => n && cidrOverlap(n, office)))
-            warnings.add('现有隧道的选择器覆盖办公网，请核对切换范围。');
+            warnings.add('现有隧道的选择器覆盖主网，请核对切换范围。');
         }
       }
   }
@@ -105,16 +105,16 @@ function checkConflicts(p, state, ovpn, snapshot, time, interval) {
       warnings.add('已启用站点 ' + site.name + ' 使用相同的本端身份。');
     const current = [...site.subnets, ...hubNetsForSite(state, site)];
     if (current.some((n) => cidrOverlap(n, studio)))
-      warnings.add('站点 ' + site.name + ' 的保护范围与演播室直连网段重叠。');
+      warnings.add('站点 ' + site.name + ' 的保护范围与扩展网直连网段重叠。');
     if (site.subnets.some((n) => cidrOverlap(n, office)))
-      warnings.add('现有 IPsec 站点 ' + site.name + ' 已声明办公网范围，请复核替换顺序。');
+      warnings.add('现有 IPsec 站点 ' + site.name + ' 已声明主网范围，请复核替换顺序。');
   }
   if (ovpn.state !== 'ready') warnings.add('未取得有效 OpenVPN 快照，无法核对旧站点路由。');
   else {
     const target = mode === 'pilot' && p.input.pilotHost ? p.site.local[0] : office;
     for (const r of ovpn.routes)
       if (cidrOverlap(r.cidr, target))
-        warnings.add('OpenVPN 仍报告 ' + r.cidr + '，与拟用办公地址重叠。');
+        warnings.add('OpenVPN 仍报告 ' + r.cidr + '，与拟用主网地址重叠。');
   }
   return [...warnings];
 }

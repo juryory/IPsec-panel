@@ -22,7 +22,7 @@ function prepare(raw, target) {
     '【' + step.title + '】',
     ...step.rows.map(([k,v]) => k+'  '+(k==='预共享密钥'?'请从同目录 swanctl.conf 的 secret 字段取值':v))
   ].join('\n')).join('\n\n');
-  write('H3C.txt', notes+'\n');
+  write('gateway.txt', notes+'\n');
   write('routes.json', JSON.stringify(p.paths, null, 2)+'\n');
   write('swanctl.conf', p.draft+'\n'+secrets);
 }

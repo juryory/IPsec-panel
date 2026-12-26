@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { compile, settings, studioRules } = require('./spec');
 const ov = require('../ov/client');
 
-// Reconcile just the 227 overlay. The 211 connection identity, PSK, existing SAs,
+// Reconcile just the secondary network. The primary connection identity, PSK, existing SAs,
 // office grants and OpenVPN service lifetime are never torn down here.
 async function reconcile(g, record, from, to) {
   const id = record.id;
@@ -23,7 +23,7 @@ async function reconcile(g, record, from, to) {
     if (!(await g.host.ipt(rule, '-C'))) await g.host.ipt(rule, '-I');
   }
   for (const rule of next) {
-    if (!(await g.host.ipt(rule, '-C'))) throw Error('演播室授权规则校验失败。');
+    if (!(await g.host.ipt(rule, '-C'))) throw Error('扩展网授权规则校验失败。');
   }
 }
 
@@ -52,15 +52,16 @@ async function recover(g) {
 
 async function change(g, live, studio) {
   if (live?.phase !== 'ready' || live.input.mode !== 'parallel' || studio === undefined)
-    throw Error('请先完成 211 并行部署。');
+    throw Error('请先完成主网并行部署。');
   if (Object.hasOwn(live, 'studioPending')) throw Error('请先点击恢复状态，完成上次变更。');
-  if (!studio && !live.studio) throw Error('227 已关闭。');
+  if (!studio && !live.studio) throw Error('扩展网已关闭。');
   const before = compile(live.input, live.access, live.studio);
   const next = compile(live.input, live.access, studio);
   if (studio) {
+    if (!studio.rules.length) throw Error('开启扩展网时请至少选择一条授权。');
     const status = await g.status();
     if (!status.loaded || !status.network || !status.coverage[0].installed || status.unexpected)
-      throw Error('请先确认 211 隧道、保护流和防火墙正常。');
+      throw Error('请先确认主网隧道、保护流和防火墙正常。');
     await ov.verify(g, next, true);
     await g.host.studioCheck(next, !!live.studio);
   }
@@ -75,9 +76,9 @@ async function change(g, live, studio) {
     try {
       await recover(g);
     } catch {
-      throw Error('227 变更尚未完成，请检查 OpenVPN 和网关，然后点击恢复状态。');
+      throw Error('扩展网变更尚未完成，请检查 OpenVPN 和网关，然后点击恢复状态。');
     }
-    if (studio) throw Error('未能应用 227，已恢复之前的配置。请核对服务和网络。');
+    if (studio) throw Error('未能应用扩展网，已恢复之前的配置。请核对服务和网络。');
   }
   return { enabled: !!studio };
 }

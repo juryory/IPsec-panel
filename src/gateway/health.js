@@ -75,7 +75,7 @@ function diagnose(p, id, sas) {
       ike: '仅 IKE 已建立。核对 ESP、PFS Group_14 和两侧保护流。',
       selectors:
         p.studio && coverage[0].installed && !coverage[1].installed && !unexpected
-          ? '211 保护流已建立。等待 H3C 协商 227，请核对新增的第二条保护流。'
+          ? '主网保护流已建立。等待站点网关协商扩展网，请核对新增的第二条保护流。'
           : '已协商的选择器与规划不一致，逐项核对掩码和方向。',
       installed: '保护范围匹配。仍需验证实际回包与换钥。',
     }[phase],

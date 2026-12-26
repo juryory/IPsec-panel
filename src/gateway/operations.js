@@ -12,6 +12,7 @@ const { now } = require('../util');
 
 const ov = require('../ov/client');
 const actions = [
+  'permissions',
   'studio',
   'ovStatus',
   'ovAction',
@@ -31,6 +32,7 @@ const actions = [
   'restart',
 ];
 const sensitive = [
+  'permissions',
   'studio',
   'ovAction',
   'up',
@@ -103,6 +105,7 @@ function publicConfig(record) {
     values: p.input,
     access: p.access,
     ...(p.studio ? { studio: p.studio } : {}),
+    ...(record.permissionsPending ? { permissionsPending: true } : {}),
     ...(Object.hasOwn(record, 'studioPending') ? { studioPending: true } : {}),
     steps,
   };
@@ -162,22 +165,30 @@ async function control(g, request, discover = sources) {
   const applying = ['check', 'up'].includes(action);
   requireKeys(
     request,
-    action === 'studio'
-      ? ['action', 'target', 'studio']
-      : applying
-        ? ['action', 'target', 'values', 'access']
-        : ['action', 'target'],
+    action === 'permissions'
+      ? ['action', 'target', 'changes']
+      : action === 'studio'
+        ? ['action', 'target', 'studio']
+        : applying
+          ? ['action', 'target', 'values', 'access']
+          : ['action', 'target'],
   );
   if (request.target !== target) throw Error('网关状态已变化，请刷新后重新确认。');
+  if (live?.permissionsPending && !['repair', 'restart', 'psk'].includes(action))
+    throw Error('请先恢复设备权限。');
   if (action === 'studio') return require('./studio').change(g, live, request.studio);
   if (
     live &&
     Object.hasOwn(live, 'studioPending') &&
     !['repair', 'restart', 'psk'].includes(action)
   )
-    throw Error('请先点击恢复状态，完成 227 变更。');
+    throw Error('请先点击恢复状态，完成扩展网变更。');
+  if (action === 'permissions') {
+    requireKeys(request.changes, ['ip', 'office', 'studio']);
+    return require('./permissions').change(g, live, request.changes);
+  }
   if (live?.studio && ['down', 'rotate'].includes(action))
-    throw Error('请先独立关闭 227 并撤下 H3C 第二条保护流，再修改 211 网关。');
+    throw Error('请先独立关闭扩展网并撤下站点网关第二条保护流，再修改主网的网关。');
   if (action === 'restart') {
     await g.host.restart();
     return { state: 'queued' };

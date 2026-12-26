@@ -1,7 +1,7 @@
 {
   "name": "ipsec-panel",
-  "version": "3.3.0",
-  "description": "基于 strongSwan 的 IPsec 管理面板：H3C 站点接入、远程用户、站点互通、流量监控",
+  "version": "3.4.0",
+  "description": "Relay · 基于 strongSwan 与 OpenVPN 的专网管理面板，支持站点接入、设备授权和隧道监控",
   "main": "src/server.js",
   "private": true,
   "license": "MIT",

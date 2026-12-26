@@ -1,9 +1,9 @@
 'use strict';
-// 通过 SSH 把生成的命令下发到 H3C（Comware V5/V7）。
-// H3C 没有公网 IP 时，只要隧道已建立，云端就可以经隧道访问它的 LAN 地址（源地址为 Hub IP）。
+// 通过 SSH 把生成的命令下发到站点网关（Comware V5/V7）。
+// 站点网关没有公网 IP 时，只要隧道已建立，云端就可以经隧道访问它的 LAN 地址（源地址为 Hub IP）。
 const { Client } = require('ssh2');
 
-// Comware 提示符：<H3C>、[H3C]、[H3C-acl-ipv4-adv-3100]、[H3C-ikev2-keychain-ipsp-hub-peer-hub]
+// Comware 提示符：<站点网关>、[站点网关]、[站点网关-acl-ipv4-adv-3100]、[站点网关-ikev2-keychain-ipsp-hub-peer-hub]
 const PROMPT_RE = /(?:^|[\r\n])[<\[][^\r\n<>\[\]]{1,128}[>\]]\s*$/;
 const CONFIRM_RE = /\[Y\/N\]\s*:?\s*$/i;
 const ERROR_RE = /^\s*(%.*|Error:.*|.*Unrecognized command.*|.*Incomplete command.*|.*Wrong parameter.*|.*Too many parameters.*|.*Ambiguous command.*|.*does not exist.*|.*[Ff]ailed to .*)$/m;

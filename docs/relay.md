@@ -24,7 +24,7 @@ OPENVPN_STATUS_FILE=/path/to/server.status npm run observe
 
 - **IPsec**　通过 `VICI_SOCKET` 读取 strongSwan 的 SA 列表，默认每 30 秒采集一次。站点按 `site-*` 命名识别，成员从 `rw-eap` 和 `rw-cert` 识别。未登记的活动站点只标记为已发现，无法确定其应有保护范围。VICI 是管理套接字，仅在受信环境使用已有权限，不要为面板放宽套接字权限。
 - **OpenVPN**　`OPENVPN_STATUS_FILE` 指向本机可读的 v2 或 v3 服务端状态文件绝对路径。仅接受完整的普通文件，最大 2 MiB。超过 180 秒的快照不展示旧会话或路由。当前只核对 IPv4。未出现在快照里的离线站点、静态 CCD、系统路由和 NAT 规则仍需另行核实。
-- **接入配置**　检查当前已安装的选择器和 OpenVPN 报告的路由。管理服务还检查原数据库中的地址池和站点。隔离测试和正式切换分别提供三步 ER3208G3-X 指南、strongSwan 草案与路由路径。选择器匹配或没有告警都不能证明业务已通。
+- **接入配置**　检查当前已安装的选择器和 OpenVPN 报告的路由。管理服务还检查原数据库中的地址池和站点。隔离测试和正式切换分别提供三步站点网关指南、strongSwan 草案与路由路径。选择器匹配或没有告警都不能证明业务已通。
 
 ## 本地检查与生成
 
@@ -41,19 +41,19 @@ node scripts/relay.js /private/relay-plan.json
 node scripts/relay.js /private/relay-plan.json --prepare /private/relay-review
 ```
 
-目标必须是私有父目录下的全新目录。每次生成独立随机 PSK，避免重复生成导致两端不一致。目录权限 0700，三个文件权限 0600。仅 swanctl.conf 含 PSK，严禁上传到 Git、网站或日志。H3C.txt 和 routes.json 用于核对。程序不自动安装、启动、下发或覆盖。不要同时加载身份相同的测试和正式连接。
+目标必须是私有父目录下的全新目录。每次生成独立随机 PSK，避免重复生成导致两端不一致。目录权限 0700，三个文件权限 0600。仅 swanctl.conf 含 PSK，严禁上传到 Git、网站或日志。gateway.txt 和 routes.json 用于核对。程序不自动安装、启动、下发或覆盖。不要同时加载身份相同的测试和正式连接。
 
 ## 试点与验收
 
-1. 导出 H3C、爱快与云端原配置。保留旧 OpenVPN 站点、证书和回程。先确认导播机到 LinkPi 的实际出接口和 SRT 指标，测试避开直播窗口。
-2. 选隔离的云端实例或网络命名空间。核实 UDP 500/4500 到达测试端，云端测试 /32 已绑定、办公室测试 /32 专用且有回程。单主机选择器仅缩小范围，不能保证同机隔离。strongSwan 默认安装路由，需检查策略路由和表 220。不要修改现有系统默认路由。
-3. 比对两侧身份和 PSK。检查 IKEv2、已安装的 CHILD_SA 与实际协商网段、双向流量、一次 CHILD_SA 换钥和掉线重建。UP 不能证明终端可达。多个选择器可能被设备收窄，逐一验收家庭、员工与拒绝路径。
-4. 正式切换前分别检查办公网旧 route / iroute、客户端推送、家庭源地址是否被转换、办公网网关回程及云端 IP 转发。配置 VPN 流量 NAT 豁免，按授权的来源、目的与服务放行，其他默认拒绝。核查 OpenVPN client-to-client 和 DCO 的实际转发路径。仅移除旧客户端对办公网的所有权，保留远程客户端需要的办公网路径。演播室独立接入，禁止在办公 IPsec 选择器或办公端下发路由中加入直连演播室网段。
-5. 在维护窗口切换并复测。若 SRT 流量偏离本地、远程回程异常、未授权访问成功或换钥失败，停止新连接，恢复快照中的云端和网关路由、旧站点与访问控制，复核收流。稳定前保留旧设备。
+1. 导出站点网关、扩展网关与云端原配置。保留旧 OpenVPN 站点、证书和回程。先确认业务主机到目标服务的实际出接口和业务指标，测试避开业务高峰期。
+2. 选隔离的云端实例或网络命名空间。核实 UDP 500/4500 到达测试端，云端测试 /32 已绑定、主网室测试 /32 专用且有回程。单主机选择器仅缩小范围，不能保证同机隔离。strongSwan 默认安装路由，需检查策略路由和表 220。不要修改现有系统默认路由。
+3. 比对两侧身份和 PSK。检查 IKEv2、已安装的 CHILD_SA 与实际协商网段、双向流量、一次 CHILD_SA 换钥和掉线重建。UP 不能证明终端可达。多个选择器可能被设备收窄，逐一验收远端、员工与拒绝路径。
+4. 正式切换前分别检查主网旧 route / iroute、客户端推送、远端源地址是否被转换、主网的网关回程及云端 IP 转发。配置 VPN 流量 NAT 豁免，按授权的来源、目的与服务放行，其他默认拒绝。核查 OpenVPN client-to-client 和 DCO 的实际转发路径。仅移除旧客户端对主网的所有权，保留远程客户端需要的主网路径。扩展网独立接入，禁止在主网 IPsec 选择器或主网端下发路由中加入直连扩展网段。
+5. 在维护窗口切换并复测。若业务流量偏离本地、远程回程异常、未授权访问成功或换钥失败，停止新连接，恢复快照中的云端和网关路由、旧站点与访问控制，复核业务流量。稳定前保留旧设备。
 
 ## 已知边界
 
 - 规划器检查输入的 IPv4 网段和人工确认，无法发现未提供的路由、ACL 或 DNS 结果。生成物不含 OpenVPN CCD、证书、iptables 或内核路由。现场配置和双 WAN 故障切换尚未验证。
 - 原面板在网络配置报错后停止加载新连接并报告失败，已发生的防火墙改动不自动回滚。旧的 IKEv1 兼容设置仍在原部署文件中，独立规划器只生成 IKEv2。
 
-参考 [strongSwan 路由设置](https://docs.strongswan.org/docs/latest/config/strongswanConf.html)、[IKEv2 换钥](https://docs.strongswan.org/docs/latest/config/rekeying.html)、[H3C ER G3 用户手册](https://www.h3c.com/cn/d_202504/2402243_30005_0.htm) 和 [OpenVPN 2.6 手册](https://openvpn.net/community-docs/community-articles/openvpn-2-6-manual/)。
+参考 [strongSwan 路由设置](https://docs.strongswan.org/docs/latest/config/strongswanConf.html)、[IKEv2 换钥](https://docs.strongswan.org/docs/latest/config/rekeying.html) 和 [OpenVPN 2.6 手册](https://openvpn.net/community-docs/community-articles/openvpn-2-6-manual/)。

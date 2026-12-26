@@ -31,7 +31,8 @@ const exact = (obj, keys) => {
 };
 const commands = require('./ov/client').commands;
 const labels = {
-  studio: '调整 227 演播室访问',
+  permissions: '调整设备权限',
+  studio: '调整扩展网访问',
   restart: '请求重启网关服务',
   check: '预检',
   up: '部署',
@@ -62,7 +63,10 @@ async function gatewayAction(req, res) {
   const extra = sensitive.includes(action) ? ['password'] : [];
   let msg = { action };
   if (['sources', 'inspect', 'doctor', 'ovStatus'].includes(action)) exact(body, []);
-  else if (action === 'studio') {
+  else if (action === 'permissions') {
+    exact(body, ['changes', 'target', 'password']);
+    msg = { action, target: body.target, changes: body.changes };
+  } else if (action === 'studio') {
     exact(body, ['studio', 'target', 'password']);
     msg = { action, target: body.target, studio: body.studio };
   } else if (action === 'ovAction') {
@@ -87,9 +91,18 @@ async function gatewayAction(req, res) {
   if (exclusive && executing) throw new HttpError(409, '网关正在处理请求，请稍后刷新。');
   if (sensitive.includes(action)) confirm(req, body.password);
   if (
-    ['studio', 'up', 'check', 'down', 'resume', 'rotate', 'forget', 'repair', 'restart'].includes(
-      action,
-    )
+    [
+      'permissions',
+      'studio',
+      'up',
+      'check',
+      'down',
+      'resume',
+      'rotate',
+      'forget',
+      'repair',
+      'restart',
+    ].includes(action)
   )
     pending.delete(sid);
   if (exclusive) executing = true;

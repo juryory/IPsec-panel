@@ -7,8 +7,8 @@ const auth = require('./auth');
 const strongswan = require('./strongswan');
 const monitor = require('./monitor');
 const pki = require('./pki');
-const h3c = require('./h3c');
-const h3cpush = require('./h3cpush');
+const gatewayProfile = require('./gateway-profile');
+const gatewayPush = require('./gateway-push');
 const profiles = require('./profiles');
 const netsetup = require('./netsetup');
 const { PRESETS } = require('./proposals');
@@ -107,14 +107,14 @@ router.get('/overview', async (req, res) => {
   const dayStart = now() - 86400;
   const traffic = q.get('SELECT COALESCE(SUM(rx),0) AS rx, COALESCE(SUM(tx),0) AS tx FROM traffic WHERE bucket >= ?', dayStart);
   const warnings = [];
-  if (!state.settings.public_host) warnings.push({ level: 'error', text: '尚未设置云服务器公网地址，远程用户功能和 H3C 配置都需要它。', link: '#/settings' });
+  if (!state.settings.public_host) warnings.push({ level: 'error', text: '尚未设置云服务器公网地址，远程用户功能和网关配置都需要它。', link: '#/settings' });
   if (!status.running) warnings.push({ level: 'error', text: `strongSwan 未运行：${status.error || ''}`, link: '#/logs' });
   const netErr = netsetup.getLastError();
   if (netErr) warnings.push({ level: 'warn', text: netErr, link: '#/settings' });
   const sites = state.sites.map((s) => {
-    const hash = h3c.configHash(state, s);
+    const hash = gatewayProfile.configHash(state, s);
     const outdated = s.enabled && s.applied_hash !== hash;
-    if (outdated) warnings.push({ level: 'warn', text: `站点 ${s.name} 的 H3C 配置${s.applied_hash ? '已变更，需要重新下发' : '尚未下发'}`, link: `#/sites/${s.id}` });
+    if (outdated) warnings.push({ level: 'warn', text: `站点 ${s.name} 的网关配置${s.applied_hash ? '已变更，需要重新下发' : '尚未下发'}`, link: `#/sites/${s.id}` });
     return { id: s.id, name: s.name, description: s.description, enabled: !!s.enabled, online: online.has(`site:${s.name}`), outdated, subnets: s.subnets };
   });
   const users = state.users;
@@ -173,7 +173,7 @@ function validateSite(input, existing) {
   s.description = String(pick('description', '')).slice(0, 200);
   s.enabled = toBool(pick('enabled', 1)) ? 1 : 0;
   s.device_type = String(pick('device_type', 'comware7'));
-  if (!h3c.DEVICE_TYPES[s.device_type]) throw bad('设备类型不正确');
+  if (!gatewayProfile.DEVICE_TYPES[s.device_type]) throw bad('设备类型不正确');
   s.ike_version = Number(pick('ike_version', 1)) === 2 ? 2 : 1;
   if (s.device_type === 'comware5') s.ike_version = 1;
   s.crypto_preset = String(pick('crypto_preset', 'strong'));
@@ -235,7 +235,7 @@ function validateSite(input, existing) {
 }
 
 function siteView(state, site, online) {
-  const hash = h3c.configHash(state, site);
+  const hash = gatewayProfile.configHash(state, site);
   return {
     ...publicSite(site),
     online: online.has(`site:${site.name}`),
@@ -250,7 +250,7 @@ router.get('/sites', (req, res) => {
   const online = onlineMap();
   res.json({
     sites: state.sites.map((s) => siteView(state, s, online)),
-    deviceTypes: h3c.DEVICE_TYPES,
+    deviceTypes: gatewayProfile.DEVICE_TYPES,
     presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])),
     hubId: state.settings.hub_id,
   });
@@ -262,7 +262,7 @@ router.get('/sites/:id', (req, res) => {
   if (!site) throw new HttpError(404, '站点不存在');
   const online = onlineMap();
   const conn = online.get(`site:${site.name}`) || null;
-  res.json({ site: { ...siteView(state, site, online), psk: site.psk }, conn, deviceTypes: h3c.DEVICE_TYPES, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])) });
+  res.json({ site: { ...siteView(state, site, online), psk: site.psk }, conn, deviceTypes: gatewayProfile.DEVICE_TYPES, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, v.label])) });
 });
 
 router.post('/sites', async (req, res) => {
@@ -301,11 +301,11 @@ router.delete('/sites/:id', async (req, res) => {
   res.json(result);
 });
 
-router.get('/sites/:id/h3c', (req, res) => {
+router.get('/sites/:id/gateway-profile', (req, res) => {
   const state = loadState();
   const site = state.sites.find((s) => s.id === Number(req.params.id));
   if (!site) throw new HttpError(404, '站点不存在');
-  const g = h3c.generate(state, site);
+  const g = gatewayProfile.generate(state, site);
   res.json({ ...g, commands: undefined, applied: site.applied_hash === g.hash, appliedAt: site.applied_at, appliedBy: site.applied_by });
 });
 
@@ -313,20 +313,20 @@ router.post('/sites/:id/mark-applied', (req, res) => {
   const state = loadState();
   const site = state.sites.find((s) => s.id === Number(req.params.id));
   if (!site) throw new HttpError(404, '站点不存在');
-  const hash = h3c.configHash(state, site);
+  const hash = gatewayProfile.configHash(state, site);
   q.run('UPDATE sites SET applied_hash = ?, applied_at = ?, applied_by = ? WHERE id = ?', hash, now(), 'manual', site.id);
-  logEvent('admin', `site:${site.name}`, `标记 H3C 配置已手动下发（指纹 ${hash}）`);
+  logEvent('admin', `site:${site.name}`, `标记网关配置已手动下发（指纹 ${hash}）`);
   res.json({ ok: true });
 });
 
 async function pushSite(site, state) {
   if (!site.ssh_enabled) throw bad('该站点未启用 SSH 下发');
   if (!state.settings.public_host) throw bad('请先设置云服务器公网地址');
-  const g = h3c.generate(state, site);
-  const host = site.ssh_host || site.lan_ip || h3c.defaultLanIp(site);
+  const g = gatewayProfile.generate(state, site);
+  const host = site.ssh_host || site.lan_ip || gatewayProfile.defaultLanIp(site);
   let result;
   try {
-    result = await h3cpush.push({ host, port: site.ssh_port, username: site.ssh_user, password: site.ssh_password, commands: g.commands });
+    result = await gatewayPush.push({ host, port: site.ssh_port, username: site.ssh_user, password: site.ssh_password, commands: g.commands });
   } catch (e) {
     logEvent('push', `site:${site.name}`, `SSH 下发失败：${e.message}`);
     return { ok: false, error: e.message, transcript: e.result ? e.result.transcript : '', errors: e.result ? e.result.errors : [] };
@@ -347,7 +347,7 @@ router.post('/sites/:id/push', async (req, res) => {
   res.json(await pushSite(site, state));
 });
 
-// 轮换预共享密钥：如启用 SSH，先经（旧密钥建立的）隧道把新密钥推给 H3C，再更新云端
+// 轮换预共享密钥：如启用 SSH，先经（旧密钥建立的）隧道把新密钥推给站点网关，再更新云端
 router.post('/sites/:id/rotate-psk', async (req, res) => {
   const cur = getSiteOr404(req.params.id);
   const psk = U.randomPsk();

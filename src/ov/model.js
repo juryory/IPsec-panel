@@ -37,7 +37,7 @@ function checkConfig(input) {
   });
   if (nets[0].prefix < 20 || nets[0].prefix > 28) throw Error('新地址池支持 /20 至 /28。');
   if (nets.some((n, i) => nets.slice(i + 1).some((m) => cidrOverlap(n, m))))
-    throw Error('新旧地址池、办公网和演播室不能相互重叠。');
+    throw Error('新旧地址池、主网和扩展网不能相互重叠。');
   return { endpoint, port, pool, office, studio, oldPool, dns };
 }
 function matchPlan(p, state, deploy = true) {
@@ -49,7 +49,7 @@ function matchPlan(p, state, deploy = true) {
     p.input.homeMode !== 'nat' ||
     ['pool', 'office', 'studio'].some((k) => p.input[k] !== c[k])
   )
-    throw Error('内置 OpenVPN 未就绪或网段不一致。请选择 NAT 模式，保留旧家庭路由。');
+    throw Error('内置 OpenVPN 未就绪或网段不一致。请选择 NAT 模式，保留旧远端路由。');
   if (
     deploy &&
     (p.studio ? p.studio.rules : p.access.rules).some(

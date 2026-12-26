@@ -128,7 +128,7 @@ class Gateway {
         ...summary,
         connection: s.name,
         state: 'loaded',
-        next: '请运行 relayctl guide 和 relayctl psk，在 H3C 上填写参数。',
+        next: '请运行 relayctl guide 和 relayctl psk，在站点网关上填写参数。',
       };
     } catch (error) {
       // Retain an already committed configuration for recovery on a transient boot failure.
@@ -145,6 +145,7 @@ class Gateway {
   }
   async restore() {
     if (!this.store.read()) return { state: 'idle' };
+    if (this.store.read().permissionsPending) await require('./permissions').recover(this);
     if (Object.hasOwn(this.store.read(), 'studioPending')) await require('./studio').recover(this);
     const { record, p, s } = this.active();
     if (record.phase !== 'ready') return this.down();

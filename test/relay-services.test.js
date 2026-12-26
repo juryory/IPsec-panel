@@ -42,7 +42,7 @@ const status = (stamp, delim = ',') =>
     'TITLE,OpenVPN 2.6',
     'TIME,Local time,' + stamp,
     'HEADER,CLIENT_LIST,Common Name,Real Address,Virtual Address,Bytes Received,Bytes Sent,Username',
-    'CLIENT_LIST,studio,192.0.2.80:12345,10.8.0.15,402,952,private-name',
+    'CLIENT_LIST,studio,192.0.2.80:12345,10.48.0.15,402,952,private-name',
     'HEADER,ROUTING_TABLE,Virtual Address,Common Name,Real Address',
     'ROUTING_TABLE,10.20.0.0/23,studio,192.0.2.80:12345',
     'END',
@@ -95,7 +95,7 @@ for (const [name, delim] of [
 ])
   test('OpenVPN ' + name + ' only returns display fields', () => {
     const o = parseStatus(status(300, delim), 310, 180);
-    assert.deepEqual(o.sessions, [{ name: 'studio', ip: '10.8.0.15', rx: 402, tx: 952 }]);
+    assert.deepEqual(o.sessions, [{ name: 'studio', ip: '10.48.0.15', rx: 402, tx: 952 }]);
     assert.deepEqual(o.routes, [{ name: 'studio', cidr: site.subnets[0] }]);
     assert.doesNotMatch(JSON.stringify(o), /private-name|192\.0\.2\.80/);
   });
@@ -148,7 +148,7 @@ test('live view handles IKE only, one child, complete coverage, residual and sta
 test('old routes and studio overlap detected even with confirmations', () => {
   const ovpn = parseStatus(status(300), 310, 180);
   const st = { ...state, sites: [{ ...site, subnets: [defaults.studio] }] };
-  assert.match(checkConflicts(plan(approved), st, ovpn).join(' '), /演播室.*OpenVPN/);
+  assert.match(checkConflicts(plan(approved), st, ovpn).join(' '), /扩展网.*OpenVPN/);
 });
 test('authentication and CSRF checks cover status, review and draft', async () => {
   for (const [p, method] of [
@@ -209,12 +209,12 @@ test('independent inventory flags an active unregistered office selector', () =>
     ts: 1000,
     conns: [
       {
-        entity: 'site:Office-Test',
+        entity: 'site:Branch-Test',
         kind: 'site',
-        label: 'Office-Test',
+        label: 'Branch-Test',
         up: true,
         state: 'ESTABLISHED',
-        children: [{ state: 'INSTALLED', remoteTs: [p.input.office], localTs: ['10.99.0.1/32'] }],
+        children: [{ state: 'INSTALLED', remoteTs: [p.input.office], localTs: ['10.90.0.1/32'] }],
       },
     ],
   };
@@ -223,7 +223,7 @@ test('independent inventory flags an active unregistered office selector', () =>
   assert.deepEqual(s.nets, [p.input.office]);
   assert.ok(
     checkConflicts(p, stateOnly, { state: 'ready', routes: [] }, snapshot, 1000, 30).some((x) =>
-      x.includes('覆盖办公网'),
+      x.includes('覆盖主网'),
     ),
   );
   assert.deepEqual(inventory(stateOnly, snapshot, 1200, 30).sites, []);

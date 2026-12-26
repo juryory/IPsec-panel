@@ -297,7 +297,7 @@ async function pageOverview(main) {
       ${d.warnings.map((w) => `<div class="alert ${w.level === 'error' ? 'error' : 'warn'}"><span>${esc(w.text)}</span>${w.link ? `<a href="${w.link}">前往 →</a>` : ''}</div>`).join('')}
       <div class="grid stats">
         <div class="stat"><div class="label">strongSwan</div><div class="value" style="font-size:18px">${st.running ? '<span class="dot ok"></span> 运行中' : '<span class="dot err"></span> 未运行'}</div><div class="hint">${esc(st.version || st.error || '')}</div></div>
-        <div class="stat"><div class="label">在线站点</div><div class="value">${d.counts.sitesOnline} / ${d.counts.sites}</div><div class="hint">H3C 路由器</div></div>
+        <div class="stat"><div class="label">在线站点</div><div class="value">${d.counts.sitesOnline} / ${d.counts.sites}</div><div class="hint">站点网关</div></div>
         <div class="stat"><div class="label">在线用户</div><div class="value">${d.counts.usersOnline} / ${d.counts.users}</div><div class="hint">远程接入</div></div>
         <div class="stat"><div class="label">24 小时流量</div><div class="value">${fmtBytes(d.traffic24h.rx + d.traffic24h.tx)}</div><div class="hint">↑ ${fmtBytes(d.traffic24h.rx)} · ↓ ${fmtBytes(d.traffic24h.tx)}</div></div>
       </div>
@@ -307,7 +307,7 @@ async function pageOverview(main) {
             <div class="t-name"><span class="dot ${s.enabled && s.online ? 'ok' : ''}"></span>${esc(s.name)} ${s.outdated ? '<span class="badge warn">待下发</span>' : ''}</div>
             <div class="t-sub">${esc(s.description || '')}</div>
             <div class="t-sub mono">${esc(s.subnets.join(', '))}</div>
-          </a>`).join('')}</div>` : '<div class="empty">还没有站点，<a href="#/sites">添加第一个 H3C 站点</a></div>'}
+          </a>`).join('')}</div>` : '<div class="empty">还没有站点，<a href="#/sites">添加第一个远程站点</a></div>'}
       </div>
       <div class="grid two">
         <div class="card"><div class="card-head"><h2>最近 24 小时流量</h2><a class="btn sm" href="#/traffic">详情</a></div>${lineChart(tr.points, tr.step)}</div>
@@ -332,11 +332,11 @@ async function pageSites(main) {
     meta = { deviceTypes: d.deviceTypes, presets: d.presets, hubId: d.hubId };
     main.innerHTML = `
       <div class="page-head">
-        <div><h1>站点（H3C）</h1><div class="sub">每个站点是一台主动连接云端的 H3C 路由器，云端身份标识：<code>${esc(d.hubId)}</code></div></div>
+        <div><h1>站点</h1><div class="sub">每个站点是一台主动连接云端的站点网关，云端身份标识：<code>${esc(d.hubId)}</code></div></div>
         <div class="toolbar"><button class="btn primary" data-act="site-new">+ 新增站点</button></div>
       </div>
       <div class="card flush"><div class="table-wrap"><table>
-        <thead><tr><th>站点</th><th>状态</th><th>设备 / 协议</th><th>内网网段</th><th>H3C 配置</th><th>最后在线</th><th></th></tr></thead>
+        <thead><tr><th>站点</th><th>状态</th><th>设备 / 协议</th><th>内网网段</th><th>网关配置</th><th>最后在线</th><th></th></tr></thead>
         <tbody>${d.sites.length ? d.sites.map((s) => `
           <tr>
             <td><a href="#/sites/${s.id}"><b>${esc(s.name)}</b></a><div class="small">${esc(s.description)}</div></td>
@@ -346,7 +346,7 @@ async function pageSites(main) {
             <td>${!s.enabled ? '-' : s.outdated ? `<span class="badge warn">${s.applied_hash ? '已变更，待下发' : '未下发'}</span>` : `<span class="badge ok">已同步</span><div class="small">${s.applied_by === 'ssh' ? 'SSH 下发' : '手动'} · ${fmtTime(s.applied_at)}</div>`}</td>
             <td class="small">${fmtAgo(s.last_seen)}</td>
             <td class="right"><a class="btn sm" href="#/sites/${s.id}">详情</a></td>
-          </tr>`).join('') : '<tr><td colspan="7" class="empty">还没有站点。点击右上角“新增站点”，填写 H3C 所在公司的内网网段即可。</td></tr>'}
+          </tr>`).join('') : '<tr><td colspan="7" class="empty">还没有站点。点击右上角“新增站点”，填写站点内网网段即可。</td></tr>'}
         </tbody></table></div></div>`;
   };
   await render();
@@ -360,25 +360,25 @@ function siteForm(s = {}) {
   const chk = (name, val, title, help) => `<label class="check"><input type="checkbox" name="${name}" ${val ? 'checked' : ''}><span><b>${title}</b><span class="small">${help}</span></span></label>`;
   return `<form class="form" autocomplete="off">
     <label>站点名称 ${isNew ? '<span class="help">字母数字和 -，创建后不可改</span>' : ''}<input name="name" value="${esc(s.name || '')}" ${isNew ? 'required' : 'disabled'} placeholder="hq"></label>
-    <label>备注<input name="description" value="${esc(s.description || '')}" placeholder="总部 / 上海分公司"></label>
+    <label>备注<input name="description" value="${esc(s.description || '')}" placeholder="主站点 / 分支站点"></label>
     <label>设备类型<select name="device_type">${dt}</select></label>
     <label>IKE 版本<select name="ike_version">
       <option value="1" ${s.ike_version !== 2 ? 'selected' : ''}>IKEv1 野蛮模式（仅旧设备）</option>
-      <option value="2" ${s.ike_version === 2 ? 'selected' : ''}>IKEv2（推荐，含 ER3208G3-X）</option></select></label>
-    <label class="full">内网网段 <span class="help">H3C 后面的公司内网，多个用逗号或换行分隔，例如 192.168.1.0/24</span>
+      <option value="2" ${s.ike_version === 2 ? 'selected' : ''}>IKEv2（推荐）</option></select></label>
+    <label class="full">内网网段 <span class="help">站点网关后面的内网，多个用逗号或换行分隔，例如 192.168.1.0/24</span>
       <textarea name="subnets" required placeholder="192.168.1.0/24">${esc((s.subnets || []).join('\n'))}</textarea></label>
     <label>算法<select name="crypto_preset">${pr}</select></label>
     <label>站点身份标识（FQDN）<span class="help">留空自动生成</span><input name="local_id" value="${esc(s.local_id || '')}" placeholder="hq.ipsec"></label>
-    <label>WAN 接口 <span class="help">H3C 上连外网的接口</span><input name="wan_interface" value="${esc(s.wan_interface || 'GigabitEthernet0/0')}"></label>
+    <label>WAN 接口 <span class="help">站点网关上连外网的接口</span><input name="wan_interface" value="${esc(s.wan_interface || 'GigabitEthernet0/0')}"></label>
     <label>LAN 网关地址 <span class="help">NQA 保活源地址，留空取网段 .1</span><input name="lan_ip" value="${esc(s.lan_ip || '')}" placeholder="192.168.1.1"></label>
     <label>ACL 编号<input name="acl_number" type="number" min="3000" max="3999" value="${esc(s.acl_number || 3100)}"></label>
     <label>预共享密钥 <span class="help">${isNew ? '留空自动生成 32 位随机密钥' : '留空保持不变'}</span><input name="psk" placeholder="自动生成"></label>
     ${chk('enabled', s.enabled ?? 1, '启用', '禁用后云端不再接受该站点连接')}
-    ${chk('keepalive', s.keepalive ?? 1, 'NQA 保活', 'H3C 定时 ping 云端，隧道断开后自动重建')}
+    ${chk('keepalive', s.keepalive ?? 1, 'NQA 保活', '站点网关定时 ping 云端，隧道断开后自动重建')}
     ${chk('mesh', s.mesh ?? 1, '参与站点互通', '可以访问其它站点的内网（需在设置中开启）')}
     ${chk('allow_users', s.allow_users ?? 1, '允许远程用户访问', '远程用户可以访问该站点内网')}
     <h3>SSH 自动下发（仅 Comware 命令行设备）</h3>
-    ${chk('ssh_enabled', s.ssh_enabled, '启用 SSH 下发', '首次需手动配置；隧道建立后，面板可经隧道登录 H3C 自动更新配置')}
+    ${chk('ssh_enabled', s.ssh_enabled, '启用 SSH 下发', '首次需手动配置；隧道建立后，面板可经隧道登录站点网关自动更新配置')}
     <label>SSH 地址 <span class="help">留空使用 LAN 网关地址</span><input name="ssh_host" value="${esc(s.ssh_host || '')}"></label>
     <label>SSH 端口<input name="ssh_port" type="number" value="${esc(s.ssh_port || 22)}"></label>
     <label>SSH 用户名<input name="ssh_user" value="${esc(s.ssh_user || '')}" autocomplete="off"></label>
@@ -415,7 +415,7 @@ async function openSiteForm(site) {
             route();
           } else {
             const r = await POST('/sites', f);
-            afterSave(r, '站点已创建，请按页面中的配置设置 H3C');
+            afterSave(r, '站点已创建，请按页面中的配置设置站点网关');
             location.hash = `#/sites/${r.id}`;
           }
         },
@@ -432,7 +432,7 @@ async function openSiteForm(site) {
         form.wan_interface.value = 'WAN1';
         for (const key of ['keepalive', 'mesh', 'ssh_enabled', 'allow_users', 'enabled'])
           form[key].checked = false;
-        toast('ER 默认停用。请先用 Relay 核对路由，原面板保存会同步网络。', 'warn');
+        toast('Web 模板默认停用。请先用 Relay 核对路由，原面板保存会同步网络。', 'warn');
       } else if (form.wan_interface.value === 'WAN1') {
         form.wan_interface.value = 'GigabitEthernet0/0';
       }
@@ -443,7 +443,7 @@ async function openSiteForm(site) {
 async function pageSite(main, id) {
   await loadMeta();
   const render = async () => {
-    const [d, cfg] = await Promise.all([GET(`/sites/${id}`), GET(`/sites/${id}/h3c`)]);
+    const [d, cfg] = await Promise.all([GET(`/sites/${id}`), GET(`/sites/${id}/gateway-profile`)]);
     const s = d.site;
     const tr2 = await GET(`/traffic?range=24h&entity=${encodeURIComponent('site:' + s.name)}`);
     const c = d.conn;
@@ -475,11 +475,11 @@ async function pageSite(main, id) {
           <dt>IKE 算法</dt><dd class="mono">${esc(c.ike || '-')}</dd>
           <dt>流量</dt><dd>↑ ${fmtBytes(c.bytesIn)} · ↓ ${fmtBytes(c.bytesOut)}</dd>
           <dt>子隧道</dt><dd class="mono">${c.children.map((ch) => `${esc(ch.remoteTs.join(','))} ⇄ ${esc(ch.localTs.join(','))}`).join('<br>')}</dd>
-        </dl><div class="mt"><button class="btn sm danger" data-act="conn-kill" data-id="${esc(c.ikeId)}">断开（H3C 会自动重连）</button></div>` : '<div class="empty">当前没有连接。H3C 配置完成后，内网有流量或 NQA 保活触发时会自动建立隧道。</div>'}</div>
+        </dl><div class="mt"><button class="btn sm danger" data-act="conn-kill" data-id="${esc(c.ikeId)}">断开（站点网关会自动重连）</button></div>` : '<div class="empty">当前没有连接。网关配置完成后，内网有流量或 NQA 保活触发时会自动建立隧道。</div>'}</div>
       </div>
       <div class="card">
         <div class="card-head">
-          <h2>H3C 配置 ${cfg.applied ? `<span class="badge ok">已同步 · ${cfg.appliedBy === 'ssh' ? 'SSH' : '手动'} ${fmtTime(cfg.appliedAt)}</span>` : `<span class="badge warn">${s.applied_hash ? '配置已变更，需要重新下发' : '尚未下发'}</span>`}</h2>
+          <h2>网关配置 ${cfg.applied ? `<span class="badge ok">已同步 · ${cfg.appliedBy === 'ssh' ? 'SSH' : '手动'} ${fmtTime(cfg.appliedAt)}</span>` : `<span class="badge warn">${s.applied_hash ? '配置已变更，需要重新下发' : '尚未下发'}</span>`}</h2>
           <div class="toolbar">
             ${cfg.format === 'cli' ? '<button class="btn sm" data-act="cfg-copy-cmd">复制命令</button>' : ''}
             <button class="btn sm" data-act="cfg-copy-all">复制全文</button>
@@ -497,7 +497,7 @@ async function pageSite(main, id) {
       'site-edit': () => openSiteForm(s),
       'site-rotate': async () => {
         const push = s.ssh_enabled && s.online;
-        const ok = await confirmBox(`生成新的预共享密钥？<br><br>${push ? '将先通过 SSH 把新密钥推送到 H3C，再更新云端。' : '更新后需要在 H3C 上同步修改密钥，否则下次重新协商时隧道会断开。'}`);
+        const ok = await confirmBox(`生成新的预共享密钥？<br><br>${push ? '将先通过 SSH 把新密钥推送到站点网关，再更新云端。' : '更新后需要在站点网关上同步修改密钥，否则下次重新协商时隧道会断开。'}`);
         if (!ok) return;
         const r = await POST(`/sites/${s.id}/rotate-psk`, { push });
         if (r.push && !r.push.ok) toast(`SSH 下发失败：${r.push.error || '有命令报错'}`, 'error');
@@ -515,9 +515,9 @@ async function pageSite(main, id) {
       },
       'cfg-copy-cmd': () => copyText(cfg.commandText),
       'cfg-copy-all': () => copyText(cfg.text),
-      'cfg-download': () => downloadBlob(`h3c-${s.name}.txt`, cfg.text, 'text/plain'),
+      'cfg-download': () => downloadBlob(`gateway-${s.name}.txt`, cfg.text, 'text/plain'),
       'cfg-mark': async () => {
-        if (!(await confirmBox('确认已经把当前配置应用到 H3C 设备上？'))) return;
+        if (!(await confirmBox('确认已经把当前配置应用到站点网关设备上？'))) return;
         await POST(`/sites/${s.id}/mark-applied`);
         toast('已标记', 'ok');
         render();
@@ -574,7 +574,7 @@ async function pageUsers(main) {
     const d = await GET('/users');
     main.innerHTML = `
       <div class="page-head">
-        <div><h1>远程用户</h1><div class="sub">员工在外通过 IKEv2 连接云端，再经隧道访问公司内网。Windows / macOS / iOS / Android 均可使用系统自带客户端。</div></div>
+        <div><h1>远程用户</h1><div class="sub">远程成员通过 IKEv2 连接云端，再经隧道访问站点内网。Windows / macOS / iOS / Android 均可使用系统自带客户端。</div></div>
         <div class="toolbar"><button class="btn primary" data-act="user-new">+ 新增用户</button></div>
       </div>
       <div class="card flush"><div class="table-wrap"><table>
@@ -808,14 +808,14 @@ async function pageSettings(main) {
     <div class="page-head"><div><h1>设置</h1></div></div>
     <div class="card"><h2>网络</h2>
       <form class="form" id="f-net" autocomplete="off">
-        <label>云服务器公网地址 <span class="help">H3C 与客户端连接的地址，IP 或域名</span><input name="public_host" value="${esc(s.public_host)}" placeholder="1.2.3.4 或 vpn.example.com"></label>
+        <label>云服务器公网地址 <span class="help">站点网关与客户端连接的地址，IP 或域名</span><input name="public_host" value="${esc(s.public_host)}" placeholder="1.2.3.4 或 vpn.example.com"></label>
         <label>Hub 身份标识 <span class="help">站点隧道中云端的 IKE ID（FQDN）</span><input name="hub_id" value="${esc(s.hub_id)}"></label>
         <label>隧道网段 <span class="help">Hub = ${esc(d.tunnel.hubIp)}，用户地址池 ${esc(d.tunnel.poolRange)}</span><input name="tunnel_net" value="${esc(s.tunnel_net)}"></label>
-        <label>客户端 DNS <span class="help">可选，例如公司内网 DNS 192.168.1.1</span><input name="client_dns" value="${esc(s.client_dns)}"></label>
+        <label>客户端 DNS <span class="help">可选，例如站点内网 DNS 192.168.1.1</span><input name="client_dns" value="${esc(s.client_dns)}"></label>
         <label>客户端连接名称<input name="vpn_name" value="${esc(s.vpn_name)}"></label>
         <span></span>
-        ${chk('site_mesh', '站点互通', '各站点之间可以经云端互相访问（修改后需要重新下发各站点 H3C 配置）')}
-        ${chk('users_full_tunnel', '远程用户全局代理', '远程用户的全部流量都经云端出网（云端做 NAT），默认只有访问公司内网的流量走 VPN')}
+        ${chk('site_mesh', '站点互通', '各站点之间可以经云端互相访问（修改后需要重新下发各站点网关配置）')}
+        ${chk('users_full_tunnel', '远程用户全局代理', '远程用户的全部流量都经云端出网（云端做 NAT），默认只有访问站点内网的流量走 VPN')}
       </form>
       <div class="mt"><button class="btn primary" data-act="save-net">保存</button></div>
     </div>

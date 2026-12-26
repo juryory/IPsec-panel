@@ -25,7 +25,7 @@ function compile(input, access = null, studio = null) {
     validateAccess(p, access);
   }
   if (studio !== null) {
-    if (v.mode !== 'parallel') throw Error('演播室仅支持内置 OpenVPN 并行接入。');
+    if (v.mode !== 'parallel') throw Error('扩展网仅支持内置 OpenVPN 并行接入。');
     exact(studio, ['wan2', 'router', 'rules']);
     const range = parseCidr(v.studio);
     const usable = (ip) =>
@@ -33,7 +33,7 @@ function compile(input, access = null, studio = null) {
       parseCidr(ip).network > range.network &&
       parseCidr(ip).network < range.broadcast;
     if (!usable(studio.wan2) || !usable(studio.router) || studio.wan2 === studio.router)
-      throw Error('WAN2 和爱快 LAN 必须是演播室网段内两个不同的可用地址。');
+      throw Error('WAN2 和扩展网关 LAN 必须是扩展网段内两个不同的可用地址。');
     validateAccess(p, { ...access, rules: studio.rules }, true);
     p.site.local.push(v.studio);
     p.steps = guide(p.site);
@@ -54,10 +54,10 @@ function validateAccess(p, access, studio = false) {
     typeof access.statusFile !== 'string' ||
     !/^\/[a-zA-Z0-9_./-]+$/.test(access.statusFile) ||
     !Array.isArray(access.rules) ||
-    access.rules.length < 1 ||
+    (v.mode !== 'parallel' && access.rules.length < 1) ||
     access.rules.length > 64
   )
-    throw Error('正式接入需要 tun 接口、OpenVPN 状态文件和 1 至 64 条授权。');
+    throw Error('请核对 tun 接口、状态文件和授权数量，每个网段最多 64 条。');
   for (const r of access.rules) {
     exact(r, ['from', 'to', 'protocol', 'port']);
     const host = (s, n) =>
@@ -81,8 +81,8 @@ function validateAccess(p, access, studio = false) {
     )
       throw Error(
         studio
-          ? '请选有效成员，目标须为演播室设备或完整演播室网段，TCP/UDP 限单端口。'
-          : '授权须从受保护的单一来源 IP 到办公网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。',
+          ? '请选有效成员，目标须为扩展网设备或完整扩展网段，TCP/UDP 限单端口。'
+          : '授权须从受保护的单一来源 IP 到主网单一目标 IP，使用 TCP/UDP 单端口或 ICMP。',
       );
   }
   if (
@@ -150,7 +150,7 @@ function rules(p, id) {
 // Never touch office rules or the permanent tun66 deny rules during studio edits.
 function studioRules(p, id) {
   if (!p.studio) return [];
-  return segmentRules(p, id + '-227', true);
+  return segmentRules(p, id + '-ext', true);
 }
 function segmentRules(p, id, studio = false) {
   const list = [];

@@ -3,7 +3,7 @@ const { q } = require('./db');
 const { bad, isIPv4, HOST_RE, FQDN_ID_RE, parseCidr, tunnelInfo } = require('./util');
 
 const DEFAULTS = {
-  public_host: '', // 云服务器公网 IP 或域名（H3C 和客户端连接的地址）
+  public_host: '', // 云服务器公网 IP 或域名（站点网关和客户端连接的地址）
   hub_id: 'ipsec-hub', // 站点隧道中云端的 IKE 身份（FQDN）
   tunnel_net: '10.10.0.0/24', // 隧道网段：.1 = Hub，.10 起 = 远程用户地址池
   client_dns: '', // 下发给远程用户的 DNS，逗号分隔
