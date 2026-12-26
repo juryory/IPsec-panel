@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: git ls-files | tee /dev/stderr | sha256sum
       - run: npm ci --ignore-scripts --replace-registry-host=always --registry=https://registry.npmjs.org
       - run: npm test
       - run: RELAY_HOST=relay.example.org docker compose --profile openvpn config --quiet

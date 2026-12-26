@@ -71,6 +71,16 @@ const {defaults}=require('./public/relay/hybrid');
   assert.match(fw,/relay-openvpn/);
   await host.filterDelta([...guards,...grants],[]);
   for(const r of [...guards,...grants])assert.equal(await host.ipt(r,'-C'),false);
+  const second=compile(input,plan.access,{router:'192.168.30.1',wan2:'192.168.30.50',
+    rules:[{from:'10.64.0.8',to:'192.168.30.1',protocol:'tcp',port:80}]});
+  const tag='relay-deadbeef0123-ext';
+  const ext=rules(second,'deadbeef0123').filter(r=>r.chain==='FORWARD'&&r.args.includes(tag));
+  assert.ok(ext.length>=2);
+  const legacy=ext.map(r=>({...r,args:r.args.map(t=>t===tag?'relay-deadbeef0123-123':t)}));
+  await host.filterDelta([],legacy);
+  for(const r of ext)assert.ok(await host.ipt(r,'-C'));
+  await host.filterDelta(ext,[]);
+  for(const r of legacy)assert.equal(await host.ipt(r,'-C'),false);
 })().catch(e=>{console.error(e);process.exitCode=1});
 JS
 rpc studioRoutes 3 '{"office":"10.20.0.0/23","pool":"10.64.0.0/24","studio":"192.168.30.0/24","grants":[["10.64.0.8","192.168.30.1"]]}'

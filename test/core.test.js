@@ -13,7 +13,7 @@ const { md4, ntHash } = require('../src/md4');
 const vici = require('../src/vici');
 const U = require('../src/util');
 const { buildSwanctlConf } = require('../src/swanconf');
-const h3c = require('../src/h3c');
+const gatewayProfile = require('../src/gateway-profile');
 const { DEFAULTS } = require('../src/settings');
 
 test('md4 / NT hash 标准向量', () => {
@@ -90,9 +90,9 @@ test('swanctl 配置：关闭互通 / 无公网地址', () => {
   assert.match(conf, /site-br \{\n\s+local_ts = 10\.10\.0\.0\/24\n/);
 });
 
-test('H3C Comware V7 IKEv1 配置', () => {
+test('Comware V7 IKEv1 配置', () => {
   const state = fakeState();
-  const g = h3c.generate(state, state.sites[0]);
+  const g = gatewayProfile.generate(state, state.sites[0]);
   assert.strictEqual(g.format, 'cli');
   assert.match(g.text, /rule 5 permit ip source 192\.168\.1\.0 0\.0\.0\.255 destination 10\.10\.0\.0 0\.0\.0\.255/);
   assert.match(g.text, /rule 10 permit ip source 192\.168\.1\.0 0\.0\.0\.255 destination 192\.168\.2\.0 0\.0\.0\.255/);
@@ -105,22 +105,22 @@ test('H3C Comware V7 IKEv1 配置', () => {
   assert.ok(g.commands.find((c) => c.cmd.startsWith('undo acl')).tolerate);
 });
 
-test('H3C Comware V7 IKEv2 与指纹变化', () => {
+test('Comware V7 IKEv2 与指纹变化', () => {
   const state = fakeState();
-  const g = h3c.generate(state, state.sites[1]);
+  const g = gatewayProfile.generate(state, state.sites[1]);
   assert.match(g.text, /ikev2 profile ipsp-hub/);
   assert.match(g.text, /identity local fqdn br\.ipsec/);
   assert.match(g.text, /interface Dialer0\n ipsec apply policy ipsp-hub/);
   assert.match(g.text, /source ip 192\.168\.2\.254/);
-  const h1 = h3c.configHash(state, state.sites[1]);
+  const h1 = gatewayProfile.configHash(state, state.sites[1]);
   state.settings.site_mesh = '0';
-  assert.notStrictEqual(h3c.configHash(state, state.sites[1]), h1);
+  assert.notStrictEqual(gatewayProfile.configHash(state, state.sites[1]), h1);
 });
 
-test('H3C ER 指南', () => {
+test('网关 Web 指南', () => {
   const state = fakeState();
   const site = { ...state.sites[2], enabled: 1 };
-  const g = h3c.generate(state, site);
+  const g = gatewayProfile.generate(state, site);
   assert.strictEqual(g.format, 'guide');
   assert.ok(g.sections.length >= 4);
   assert.match(g.text, /野蛮模式/);
