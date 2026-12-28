@@ -16,18 +16,13 @@ docker build -f docker/OpenVPN.Dockerfile -t relay-lab .
 docker network create --internal "$network"
 flags=(--network "$network" --device /dev/net/tun --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --security-opt no-new-privileges:true --tmpfs /tmp --tmpfs /run)
 # Exercise the same release-volume launcher as the add-on for upgraded 3.1 installations.
-node - "$stage" <<'JS'
-const fs=require('node:fs'),r=require('./docker/release');
-const bytes=r.pack(),dir=process.argv[2], active={id:r.sha(bytes),version:r.version};
-r.install(dir,bytes,active);
-fs.writeFileSync(dir+'/state.json',JSON.stringify({active}));
-JS
+node scripts/verify-release-switch.js "$stage" start
 docker run -d --name "$server" "${flags[@]}" --network-alias ov.lab --read-only --tmpfs /channel --tmpfs /vpn -v "$stage:/releases:ro" relay-lab
 for i in {1..20}; do
   if docker exec "$server" test -S /channel/ov/api.sock; then break; fi
   sleep 1
 done
-docker run -d --name "$client" "${flags[@]}" relay-lab sleep 240
+docker run -d --name "$client" "${flags[@]}" relay-lab sleep 360
 rpc() {
   docker exec -i "$server" node -e '
     const {call}=require("./src/gateway/bridge");
@@ -98,6 +93,33 @@ docker exec "$client" ip -4 addr show dev tun0 | grep 10.64.0.8
 docker exec "$client" ip -4 route get 10.20.0.11 | grep tun0
 docker exec "$client" ip -4 route get 192.168.30.1 | grep tun0
 if docker exec "$client" ip -4 route get 192.168.30.2 | grep tun0; then exit 1; fi
+if [[ -n ${RELAY_TEST_BASE:-} ]]; then
+  docker exec "$client" ping -c 2 -W 2 10.64.0.1
+  snapshot() {
+    docker exec "$server" sha256sum /vpn/service.json "/vpn/identity/ccd/$member" /vpn/identity/ca.crt /vpn/identity/server.crt
+    docker exec "$server" iptables-nft -S
+  }
+  before=$(snapshot)
+  next=$(node scripts/verify-release-switch.js "$stage" upgrade)
+  # Wait for the new worker first so stale status from the old process cannot pass.
+  for i in {1..30}; do
+    if docker top "$server" -eo args | grep -F "/releases/$next/src/ov/service.js"; then break; fi
+    sleep 1
+  done
+  docker top "$server" -eo args | grep -F "/releases/$next/src/ov/service.js"
+  for i in {1..100}; do
+    if [[ $(rpc status 0 2>/dev/null || true) == online ]]; then break; fi
+    sleep 1
+  done
+  test "$(rpc status 0)" = online
+  test "$(snapshot)" = "$before"
+  docker exec "$client" ip -4 addr show dev tun0 | grep 10.64.0.8
+  docker exec "$client" ip -4 route get 10.20.0.11 | grep tun0
+  docker exec "$client" ip -4 route get 192.168.30.1 | grep tun0
+  if docker exec "$client" ip -4 route get 192.168.30.2 | grep tun0; then exit 1; fi
+  docker exec "$client" ping -c 3 -W 2 10.64.0.1
+  echo "Existing client reconnected with original identity, routes and firewall"
+fi
 rpc studioRoutes 3 '{"office":"10.20.0.0/23","pool":"10.64.0.0/24","studio":"192.168.30.0/24","grants":[]}'
 if docker exec "$server" grep -q push\ \"route "/vpn/identity/ccd/$member"; then exit 1; fi
 docker exec "$client" ping -c 3 -W 2 10.64.0.1
