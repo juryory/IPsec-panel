@@ -31,7 +31,12 @@ rpc() {
       if(error)throw Error(error);
       if(op==="profile")process.stdout.write(result.profile);
       else if(op==="add")console.log(result.members[0].id);
-      else if(op==="status")console.log(result.members[0]?.online?"online":"offline");
+      else if(op==="status"){
+        const member=result.members[0];
+        if(!result.running||!member)console.log("unavailable");
+        else if(+revision===4&&(!member.revoked||result.revision!==4))throw Error("Revocation missing");
+        else console.log(member.online?"online":"offline");
+      }
       else console.log(op+" OK");
     });
   ' "$@"
@@ -80,7 +85,7 @@ const {defaults}=require('./public/relay/hybrid');
 JS
 rpc studioRoutes 3 '{"office":"10.20.0.0/23","pool":"10.64.0.0/24","studio":"192.168.30.0/24","grants":[["10.64.0.8","192.168.30.1"]]}'
 rpc profile 3 "{\"id\":\"$member\"}" | docker exec -i "$client" sh -c 'umask 077; cat > /tmp/client.conf'
-docker exec -d "$client" openvpn --config /tmp/client.conf --log /tmp/client.log
+docker exec -d "$client" openvpn --config /tmp/client.conf --writepid /tmp/lab.pid --log /tmp/client.log
 for i in {1..22}; do
   if [[ $(rpc status 0) == online ]]; then break; fi
   sleep 1
@@ -127,6 +132,34 @@ docker exec "$client" ping -c 3 -W 2 10.64.0.1
 docker exec "$server" ip addr add 10.20.0.11/32 dev lo
 if docker exec "$client" ping -c 1 -W 1 10.20.0.11; then exit 1; fi
 rpc revoke 3 "{\"id\":\"$member\"}"
-sleep 9
-test "$(rpc status 0)" = offline
+# Check the tunnel independently of the periodic status snapshot. A revoked
+# client must not pass packets even while the last session sample is visible.
+assert_blocked() {
+  if docker exec "$client" ping -I tun0 -c 2 -W 1 10.64.0.1; then
+    echo "Revoked client can still reach the VPN gateway" >&2
+    exit 1
+  fi
+}
+assert_blocked
+docker exec "$server" node -e '
+  const fs=require("node:fs"),assert=require("node:assert/strict");
+  const m=JSON.parse(fs.readFileSync("/vpn/service.json")).members[0];
+  assert.ok(m.revoked && fs.existsSync("/vpn/identity/revoked/"+m.serial));
+  for(const p of ["ccd/"+m.id,m.id+".crt",m.id+".key"]) assert.ok(!fs.existsSync("/vpn/identity/"+p));
+'
+for i in {1..15}; do
+  state=$(rpc status 4)
+  echo "Post-revocation sample $i: $state"
+  if [[ $state == offline ]]; then break; fi
+  sleep 2
+done
+test "$state" = offline
+# Force a new handshake with the same profile. Do not wait for keepalive expiry.
+if ! docker exec "$client" sh -c 'kill -USR1 "$(cat /tmp/lab.pid)"'; then
+  docker exec -d "$client" openvpn --config /tmp/client.conf --log /tmp/retry.log
+fi
+sleep 10
+assert_blocked
+test "$(rpc status 4)" = offline
+echo "Revocation confirmed on the wire and in fresh server status"
 rpc stop 4
