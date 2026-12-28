@@ -86,32 +86,71 @@ const OpenVPN = (() => {
       ) +
       environment(v) +
       '</div>';
+    const gw = v.policy;
+    function permission(m, key) {
+      if (!gw) return '待核对';
+      const area = key === 'office' ? gw.access : gw.studio;
+      if (!area) return '已关闭';
+      const rules = area.rules.filter((r) => r.from === m.ip);
+      if (!rules.length) return '<span class="dim">未授权</span>';
+      if (rules.some((r) => r.to === gw.values[key] && r.protocol === 'all')) return '全网段';
+      return rules.length + ' 条规则';
+    }
     const rows = v.members.map((m) => [
-      h(m.name),
-      h(m.ip),
-      m.revoked ? '已撤销' : v.running ? badge(m.online) : '—',
+      h(m.name) + '<small class="member-ip">' + h(m.ip) + '</small>',
+      m.revoked ? '已撤销' : badge(v.running && m.online),
+      ...(v.bound ? [permission(m, 'office'), permission(m, 'studio')] : []),
       bytes(m.rx) + ' / ' + bytes(m.tx),
       when(m.created / 1000 + 365 * 86400),
       m.revoked
         ? '—'
         : actions(
-            v.bound ? button('ov:rights:' + m.id, '设备权限', '', 'plain') : '',
-            ...['profile', ...(m.online ? ['kick'] : []), 'revoke'].map((k) =>
-              button('ov:' + k + ':' + m.id, labels[k], '', 'plain'),
-            ),
+            v.bound ? button('ov:rights:' + h(m.id), '设备权限', '', 'btn rights') : '',
+            '<button class="icon more" aria-label="' +
+              h(m.name) +
+              ' 的更多操作" title="更多操作" data-do="ov:more:' +
+              h(m.id) +
+              '">' +
+              icon('more', 20) +
+              '</button>',
           ),
     ]);
+    const ready = c && v.bound && v.running && !v.error && v.backendMatch && v.forwarding && v.esp4;
+    const service = ready
+      ? `<details class="service"><summary>${badge(true, '运行中')} <span>${h(c.endpoint)} · UDP ${h(c.port)}</span><span>${h(c.pool)}</span><b>服务详情</b></summary>${header}</details>`
+      : header;
     return (
-      header +
+      service +
+      (v.bound && !gw
+        ? '<div class="notice warn" role="alert">暂时无法确认权限。请刷新页面，并在网关管理检查当前配置。</div>'
+        : '') +
       box(
-        '设备与证书 · ' + v.members.filter((m) => m.online).length + ' 在线',
+        '设备与证书 <span class="count">' +
+          (v.running
+            ? v.members.filter((m) => m.online && !m.revoked).length + ' 在线'
+            : v.members.length + ' 台') +
+          '</span>',
         rows.length
-          ? table(['成员', '固定 IP', '状态', '接收 / 发送', '到期时间', '操作'], rows)
-          : empty('暂无设备。启动服务后，先为测试设备添加一个成员。'),
+          ? filterTable(
+              'members',
+              '搜索设备或 IP',
+              { '': '全部状态', online: '在线', offline: '未连接', revoked: '已撤销' },
+              [
+                '设备 / 固定 IP',
+                '状态',
+                ...(v.bound ? ['主网', '扩展网'] : []),
+                '接收 / 发送',
+                '证书到期',
+                '操作',
+              ],
+              rows,
+            )
+          : empty(
+              v.running
+                ? '还没有设备。添加成员后，下载配置并导入客户端。'
+                : '暂无设备。请先启动服务，再添加成员。',
+            ),
         v.running ? actions(act('home', '添加共享网关'), act('add', '添加成员', true)) : '',
-      ) +
-      note(
-        '仅向已授权设备开放主网。保留旧服务器及旁路由，确认新池回程经 WAN1，扩展网继续使用 WAN2。',
       ) +
       (v.running && !v.bound
         ? box(
@@ -129,7 +168,9 @@ const OpenVPN = (() => {
         : '')
     );
   }
+  let readNo = 0;
   async function mount() {
+    const n = ++readNo;
     const root = $('ov-main');
     if (!root) return;
     try {
@@ -138,12 +179,29 @@ const OpenVPN = (() => {
         const live = await request('gateway/inspect', 'POST', {});
         v.defaults = (live.active || live.paused)?.values;
       }
-      if (root !== $('ov-main')) return;
+      if (v.available && v.config && v.bound) {
+        try {
+          const { active } = await request('gateway/inspect', 'POST', {});
+          if (
+            active?.values?.mode === 'parallel' &&
+            active.values.pool === v.config.pool &&
+            active.access &&
+            !active.permissionsPending &&
+            !active.studioPending
+          )
+            v.policy = active;
+        } catch (e) {
+          if (!loaded) throw e;
+        }
+      }
+      if (root !== $('ov-main') || n !== readNo) return;
       info = v;
       root.innerHTML = content(v);
+      bindFilter(root);
     } catch (e) {
       if (!loaded) failure(e);
-      else root.innerHTML = note(e.message);
+      else if (root === $('ov-main') && n === readNo)
+        root.innerHTML = note(e.message) + actions(button('reload', '重新读取', 'refresh'));
     }
   }
   async function run(op, id) {
@@ -190,8 +248,31 @@ const OpenVPN = (() => {
     }
     const home = op === 'home';
     if (home) op = 'add';
-    if (!Object.hasOwn(labels, op)) return;
+
     const member = v.members.find((m) => m.id === id);
+    if (op === 'more' && member && !member.revoked) {
+      return draw(
+        '设备操作',
+        kv([
+          ['设备', member.name],
+          ['固定 IP', member.ip],
+          ['证书到期', when(member.created / 1000 + 365 * 86400)],
+        ]) +
+          '<div class="member-tools">' +
+          ['profile', ...(member.online ? ['kick'] : []), 'revoke']
+            .map(
+              (k) =>
+                '<div>' +
+                button('ov:' + k + ':' + h(id), labels[k]) +
+                '<small>' +
+                h(tips[k]) +
+                '</small></div>',
+            )
+            .join('') +
+          '</div>',
+      );
+    }
+    if (!Object.hasOwn(labels, op)) return;
     const initial = v.defaults || values;
     const c = v.config || {
       endpoint: initial.host.endsWith('.example.com') ? '' : initial.host,

@@ -22,28 +22,37 @@ const badge = (on, t = '在线', f = '未连接') =>
 const field = (name, label, value = '', type = 'text') =>
   `<label>${label}<input type="${type}" name="${name}" value="${h(value)}" maxlength="253" autocomplete="off"></label>`;
 const table = (head, rows) =>
-  `<div class="tablebox"><table><thead><tr>${head.map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${rows.map((row) => '<tr>' + row.map((x) => '<td>' + x + '</td>').join('') + '</tr>').join('')}</tbody></table></div>`;
+  `<div class="tablebox"><table><thead><tr>${head.map((x) => '<th>' + x + '</th>').join('')}</tr></thead><tbody>${rows.map((row) => '<tr>' + row.map((x, i) => '<td data-label="' + h(head[i]) + '"><div class="cell">' + x + '</div></td>').join('') + '</tr>').join('')}</tbody></table></div>`;
 const kv = (rows) =>
   rows.map(([x, y]) => `<div class="kv"><span>${h(x)}</span><b>${h(y)}</b></div>`).join('');
 const stamp = (t) =>
   new Date(t).toLocaleTimeString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' });
 function toast(t) {
-  $('toast').textContent = t;
-  $('toast').className = 'show';
+  const target =
+    drawers.open && typeof snapshot !== 'undefined'
+      ? drawers.querySelector('.drawer-feedback')
+      : $('toast');
+  if (!target) return;
+  target.textContent = t;
+  target.classList.add('show');
   clearTimeout(timer);
-  timer = setTimeout(() => ($('toast').className = ''), 3000);
+  if (target !== $('toast')) $('toast').className = '';
+  timer = setTimeout(() => target.classList.remove('show'), 3000);
 }
 function draw(title, body, big = false) {
   drawers.className = big ? 'big' : '';
-  drawers.innerHTML = `<div class="spread drawhead"><h2>${h(title)}</h2>${ib('close', '关闭', 'close')}</div><div class="${big ? '' : 'drawbody'}">${body}</div>`;
+  drawers.innerHTML = `<div class="spread drawhead"><h2 id="drawtitle" tabindex="-1">${h(title)}</h2>${ib('close', '关闭', 'close')}</div><div class="${big ? '' : 'drawbody'}">${body}</div><div class="drawer-feedback" role="status"></div>`;
+  drawers.setAttribute('aria-labelledby', 'drawtitle');
   if (!drawers.open) drawers.showModal();
+  drawers.scrollTop = 0;
+  $('drawtitle').focus({ preventScroll: true });
 }
 function planner() {
   const f = (n, l) => field(n, l, values[n]),
     pilot = values.mode === 'pilot';
   const check = (n, l) =>
     `<label class="tick full"><input type="checkbox" name="${n}" ${(n === 'owner' ? values.owner === 'released' : values[n]) ? 'checked' : ''}>${l}</label>`;
-  return `<div class="notice">预览和保存草案不会下发配置。云端部署后，仍需在站点网关管理页填写参数。</div>
+  return `${typeof snapshot === 'undefined' ? '<div class="notice">预览和保存草案不会下发配置。云端部署后，仍需在站点网关管理页填写参数。</div>' : ''}
  <div class="config"><section class="panel pad"><div class="spread"><h2>接入参数</h2><div class="switch">${button('mode:pilot', '隔离测试', '', pilot ? 'on' : '')}${typeof snapshot !== 'undefined' && snapshot?.updates ? button('mode:parallel', '并行接入', '', values.mode === 'parallel' ? 'on' : '') : ''}${button('mode:cutover', '正式切换', '', values.mode === 'cutover' ? 'on' : '')}</div></div>
  ${values.mode === 'parallel' ? '<div class="notice">并行接入 · 仅新地址池经 WAN1。原服务器和旧旁路由保持运行。</div>' : ''}
  <form class="fields grid" id="params" style="margin-top:18px">

@@ -38,7 +38,8 @@ const GatewayUI = (() => {
     repair: '将尝试恢复服务重启前的配置，或完成上次中断的清理。',
     psk: '仅在当前页面显示 30 秒。请在受信设备上查看，勿截图或转发。',
     rekey: '发起子隧道换钥，不改变 PSK。完成后请对比子隧道编号并再次验证流量。',
-    rotate: '将中断当前隧道并生成新 PSK。请确保能通过其他路径登录站点网关。成功后需在站点网关同步新密钥。',
+    rotate:
+      '将中断当前隧道并生成新 PSK。请确保能通过其他路径登录站点网关。成功后需在站点网关同步新密钥。',
   };
   const ruleRow = (r, i, studioMembers = null) => {
     const parallel = studioMembers !== null || values.mode === 'parallel';
@@ -226,7 +227,8 @@ const GatewayUI = (() => {
       drawers.close();
     }
   });
-  function summary(config) {
+  function summary(config, compact = false) {
+    const fold = compact && config.access?.rules.length > 3;
     const v = config.values;
     return (
       kv([
@@ -248,8 +250,13 @@ const GatewayUI = (() => {
       (config.access
         ? kv([
             ['来源接口', config.access.interface],
-            ['访问授权', config.access.rules.length + ' 条'],
+            ...(!fold ? [['访问授权', config.access.rules.length + ' 条']] : []),
           ]) +
+          (fold
+            ? '<details class="grant-list"><summary>查看 ' +
+              config.access.rules.length +
+              ' 条授权</summary>'
+            : '') +
           table(
             ['来源', '目标', '服务'],
             config.access.rules.map((r) => [
@@ -257,7 +264,8 @@ const GatewayUI = (() => {
               h(r.to),
               h(r.protocol.toUpperCase() + (r.port ? ' / ' + r.port : '')),
             ]),
-          )
+          ) +
+          (fold ? '</details>' : '')
         : '')
     );
   }
@@ -356,7 +364,7 @@ const GatewayUI = (() => {
           ? ''
           : strip(
               op('studio-compare', '本地路径对照', 'activity') +
-                op('studio-config', s ? '编辑授权' : '配置并开启扩展网', 'plan', true) +
+                op('studio-config', s ? '编辑授权' : '配置并开启扩展网', 'plan', !s) +
                 (s
                   ? op('studio-guide', '网关配置指南', 'copy') + op('studio-off', '关闭扩展网')
                   : ''),
@@ -489,8 +497,8 @@ const GatewayUI = (() => {
     return panel(
       '设备权限',
       c.permissionsPending
-        ? error('上次调整未完成，请先点击「恢复状态」。')
-        : '<p>每个 VPN 成员独立授权。新成员默认禁止访问。共享网关使用独立证书，勿与手机共用。</p>' +
+        ? error('上次调整未完成。请展开「密钥与服务维护」，点击「恢复状态」。')
+        : '<p>新成员默认无权限。共享网关下的设备共用一份授权。</p>' +
             strip(
               op('permissions', '管理设备权限', 'access', true) +
                 op('local', '本地单向访问指南', 'copy') +
@@ -574,11 +582,11 @@ const GatewayUI = (() => {
         .querySelectorAll('[data-member]')
         .forEach((b) => (b.onclick = () => editor(members[+b.dataset.member])));
     };
-    const editor = (m) => {
+    const editor = (m, draft) => {
       const changes = {
         ip: m.ip,
-        office: structuredClone(grants(m.ip, 'office')),
-        studio: structuredClone(grants(m.ip, 'studio')),
+        office: structuredClone(draft?.office ?? grants(m.ip, 'office')),
+        studio: structuredClone(draft?.studio ?? grants(m.ip, 'studio')),
       };
       draw(
         '编辑设备权限',
@@ -589,7 +597,7 @@ const GatewayUI = (() => {
           note(
             m.revoked
               ? '成员已撤销，仅可清空原权限。'
-              : '全网段会开放所有服务，包括管理入口。主网始终排除旧旁路由 ' + v.legacyHost + '。',
+              : '未授权的访问默认拒绝。主网始终排除旧旁路由 ' + v.legacyHost + '。',
           ) +
           '<form id="rights-form" class="fields">' +
           areas
@@ -602,35 +610,46 @@ const GatewayUI = (() => {
                 '</h3>' +
                 (k === 'studio' && !c.studio
                   ? '<p>扩展网尚未启用。请先在网关管理开启。</p>'
-                  : '<label>访问范围<select id="scope-' +
-                    k +
-                    '"><option value="none">禁止访问</option>' +
-                    (m.revoked
-                      ? ''
-                      : '<option value="specific">指定设备或服务</option><option value="all">全网段 · 全部协议</option>') +
-                    '</select></label><div id="targets-' +
-                    k +
-                    '"></div>'),
+                  : `<div class="scope" role="radiogroup" aria-label="${areaTitle[k]}访问范围">
+                  ${(m.revoked
+                    ? [['none', '清空授权']]
+                    : [
+                        ['none', '禁止访问'],
+                        ['specific', '指定设备或服务'],
+                        ['all', '全网段'],
+                      ]
+                  )
+                    .map(
+                      ([id, title]) =>
+                        `<label><input type="radio" name="scope-${k}" value="${id}"><span>${title}</span></label>`,
+                    )
+                    .join('')}
+                  </div><div id="targets-${k}"></div>`),
             )
             .join('') +
           '<div role="alert" id="rights-error"></div><div class="gw-actions"><button type="button" class="btn" id="rights-back">返回列表</button><button type="submit" class="btn primary">预览变更</button></div></form>',
       );
       $('rights-back').onclick = list;
       for (const k of areas) {
-        const sel = $('scope-' + k),
+        const sel = $('rights-form').elements.namedItem('scope-' + k),
           root = $('targets-' + k);
         if (!sel) continue;
         const rs = changes[k];
         const add = () => rs.push({ from: m.ip, to: '', protocol: 'tcp', port: 443 });
-        sel.value =
-          m.revoked || !rs.length
+        if (m.revoked) sel.checked = true;
+        else
+          sel.value = !rs.length
             ? 'none'
             : rs.length === 1 && rs[0].to === v[k] && rs[0].protocol === 'all'
               ? 'all'
               : 'specific';
         const render = () => {
+          $('rights-error').textContent = '';
           if (sel.value !== 'specific') {
-            root.innerHTML = '';
+            root.innerHTML =
+              sel.value === 'all'
+                ? '<div class="notice warn">允许访问整个网段的所有服务，包括管理入口。</div>'
+                : '';
             return;
           }
           if (!rs.length) add();
@@ -647,6 +666,9 @@ const GatewayUI = (() => {
               rs.splice(i, 1);
               if (!rs.length) sel.value = 'none';
               render();
+              (
+                root.querySelector('.add') || root.previousElementSibling.querySelector(':checked')
+              ).focus();
             };
           });
           const b = root.querySelector('.add');
@@ -654,9 +676,11 @@ const GatewayUI = (() => {
           b.onclick = () => {
             add();
             render();
+            root.querySelector('[data-k=to][data-n="' + (rs.length - 1) + '"]').focus();
           };
         };
         root.oninput = (e) => {
+          $('rights-error').textContent = '';
           const { n, k: key } = e.target.dataset;
           if (!key) return;
           const r = rs[n];
@@ -664,9 +688,10 @@ const GatewayUI = (() => {
           if (key === 'protocol') {
             r.port = ['tcp', 'udp'].includes(r.protocol) ? 443 : null;
             render();
+            root.querySelector('[data-k=protocol][data-n="' + n + '"]').focus();
           }
         };
-        sel.onchange = () => {
+        root.previousElementSibling.onchange = () => {
           if (
             sel.value === 'specific' &&
             rs.length === 1 &&
@@ -683,7 +708,7 @@ const GatewayUI = (() => {
         const payload = { ip: m.ip },
           rows = [];
         for (const k of areas) {
-          const mode = $('scope-' + k)?.value;
+          const mode = $('rights-form').elements.namedItem('scope-' + k)?.value;
           const rs = (payload[k] =
             mode === 'all'
               ? [{ from: m.ip, to: v[k], protocol: 'all', port: null }]
@@ -699,16 +724,24 @@ const GatewayUI = (() => {
             )
           )
             return ($('rights-error').textContent = '请核对目标地址和服务端口。');
-          rows.push([
-            areaTitle[k],
-            scope(grants(m.ip, k), v[k]),
-            rs
+          const describe = (rules) =>
+            rules
               .map((r) =>
-                h(r.to + ' · ' + r.protocol.toUpperCase() + (r.port ? ' / ' + r.port : '')),
+                h(
+                  r.to +
+                    ' · ' +
+                    (r.protocol === 'all' ? '全部协议' : r.protocol.toUpperCase()) +
+                    (r.port ? ' / ' + r.port : ''),
+                ),
               )
-              .join('<br>') || '禁止访问',
-          ]);
+              .sort()
+              .join('<br>') || '禁止访问';
+          const before = describe(grants(m.ip, k)),
+            after = describe(rs);
+          if (before !== after) rows.push([areaTitle[k], before, after]);
         }
+        if (!rows.length)
+          return ($('rights-error').textContent = '权限没有变化。请先修改访问范围或规则。');
         requestProof(
           'permissions',
           kv([
@@ -716,6 +749,9 @@ const GatewayUI = (() => {
             ['固定 IP', m.ip],
           ]) +
             table(['区域', '原权限', '新权限'], rows) +
+            (areas.some((k) => payload[k].some((r) => r.to === v[k] && r.protocol === 'all'))
+              ? '<div class="notice warn">全网段授权包含设备管理入口，请确认访问范围。</div>'
+              : '') +
             (areas.some(
               (k) =>
                 (k === 'office' || c.studio) &&
@@ -730,6 +766,7 @@ const GatewayUI = (() => {
               '保存后云端立即执行。扩展网目标变动后请让该成员重连。原有隧道、密钥和本地业务路由保持不变。',
             ),
           { target: data.target, changes: payload },
+          () => editor(m, payload),
         );
       };
     };
@@ -767,9 +804,9 @@ const GatewayUI = (() => {
               : '待核对';
     const header = panel(
       paused ? '暂停的配置' : '当前配置',
-      summary(c) +
+      summary(c, true) +
         strip(
-          op('guide', '网关填写指南', 'copy', true) +
+          op('guide', '网关填写指南', 'copy') +
             op('edit', '载入编辑', 'plan') +
             op('backup', '备份配置', 'down'),
         ),
@@ -799,7 +836,7 @@ const GatewayUI = (() => {
                 (c.values.mode === 'pilot' && good ? op('probe', '验证回包', 'speed', true) : '') +
                 (good ? op('rekey', labels.rekey) : ''),
             ) +
-            '<h3>配置维护</h3>' +
+            '<details class="maintenance"><summary>密钥与服务维护</summary>' +
             strip(
               (data.target.endsWith(':ready')
                 ? op('psk', '查看 PSK', 'access') + op('rotate', labels.rotate)
@@ -807,14 +844,16 @@ const GatewayUI = (() => {
                 op('repair', '恢复状态', 'refresh') +
                 op('restart', '重启网关服务') +
                 op('down', '停用网关'),
-            ),
+            ) +
+            '</details>',
         );
     return (
+      (active ? permissionPanel(c) : '') +
       '<div class="config gw-grid">' +
       header +
       view +
       '</div>' +
-      (active ? permissionPanel(c) + studioPanel(c, g) : '') +
+      (active ? studioPanel(c, g) : '') +
       (g.children?.length
         ? box(
             '子隧道',
@@ -848,21 +887,30 @@ const GatewayUI = (() => {
       else mount.innerHTML = error(e.message) + op('retry', '重新读取', 'refresh');
     }
   }
-  function requestProof(action, details, sendBody) {
+  function requestProof(action, details, sendBody, edit) {
     draw(
       labels[action],
       (details || note(warnings[action])) +
         '<form class="fields" id="gw-confirm"><label>管理员密码<input id="admin-proof" autocomplete="current-password" required type="password" maxlength="1024"></label>' +
         '<div role="alert" id="proof-error"></div>' +
         strip(
-          button('close', '取消', '', 'btn gw-cancel').replace('<button', '<button type="button"') +
+          (edit
+            ? '<button class="btn" type="button" id="edit-again">返回修改</button>'
+            : button('close', '取消', '', 'btn gw-cancel').replace(
+                '<button',
+                '<button type="button"',
+              )) +
             '<button class="btn primary" type="submit">确认' +
             labels[action] +
             '</button>',
         ) +
         '</form>',
     );
-    $('admin-proof').focus();
+    if (edit)
+      $('edit-again').onclick = () => {
+        if (!working) edit();
+      };
+    else $('admin-proof').focus();
     $('gw-confirm').onsubmit = async (e) => {
       e.preventDefault();
       if (working) return toast('正在执行上一项操作，请稍候。');
@@ -913,6 +961,7 @@ const GatewayUI = (() => {
             : message,
         );
         if (view === 'gateway') await fetchStatus();
+        else if (view === 'openvpn' && action === 'permissions') await OpenVPN.mount();
         else location.hash = 'gateway';
       } catch (err) {
         if (!loaded) failure(err);
