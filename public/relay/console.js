@@ -58,6 +58,7 @@ async function request(path, method = 'GET', body) {
   }).catch(() => {
     throw Error('连接中断。请检查网络，刷新核对操作结果后再重试。');
   });
+  if (res.status === 401 || res.status === 428) Maintenance.sync({ remaining: 0 });
   if (res.status === 401) {
     queries.clear();
     GatewayUI.reset();
@@ -78,6 +79,7 @@ async function request(path, method = 'GET', body) {
         ? result.error || '服务暂时不可用，请稍后重试。'
         : '服务器读取失败，请查看服务日志。',
     );
+  if (result.maintenance) Maintenance.sync(result.maintenance);
   return result;
 }
 function homeAction() {
@@ -123,7 +125,9 @@ function menuLive() {
     `<div class="row crumb"><button class="mobile" data-do="menu" aria-label="打开菜单" aria-expanded="false" aria-controls="rail">${icon('menu')}</button><span>${group}</span>${icon('chev', 14)}<h1>${pages[view]}</h1></div>
   <div class="row tools">${mock ? '<span class="demo">模拟环境</span>' : ''}${role === 'viewer' ? '<span class="demo">只读</span>' : !managed && observe ? '<span class="demo">监控模式</span>' : ''}
   <small id="last-read" title="IPsec 最近采集时间">${snapshot.ipsec.fresh ? '采集于 ' + new Date(snapshot.ipsec.sampled * 1000).toLocaleTimeString('zh-CN', { hour12: false }) : '采集异常'}</small>
+  ${managed ? '<button id="maintenance" data-do="maintenance" type="button"></button>' : ''}
   ${ib('reload', '刷新状态', 'refresh')}</div>`;
+  Maintenance.paint();
   document.title = pages[view] + ' · Relay';
 }
 const actionLink = (page, title) =>
@@ -632,6 +636,7 @@ async function run(act) {
     }
     return;
   }
+  if (k === 'maintenance') return Maintenance.change();
   if (k === 'reload') return refresh();
   if (k === 'close') return drawers.close();
   if (k === 'menu') return setMenu(!document.body.classList.contains('menu'));

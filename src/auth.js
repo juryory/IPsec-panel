@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const maintenance = require('./maintenance');
 const config = require('./config');
 const { q, logEvent } = require('./db');
 const { now, randomPassword, HttpError } = require('./util');
@@ -90,6 +91,7 @@ function setAdminPassword(username, password) {
     now(),
   );
   q.run('DELETE FROM sessions');
+  maintenance.clear();
   const f = path.join(config.dataDir, 'initial-password.txt');
   fs.rmSync(f, { force: true });
 }
@@ -110,7 +112,13 @@ function isSecure(req) {
 }
 
 function setCookie(req, res, value, maxAge) {
-  const attrs = [`${COOKIE}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Strict', `Max-Age=${maxAge}`];
+  const attrs = [
+    `${COOKIE}=${value}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Strict',
+    `Max-Age=${maxAge}`,
+  ];
   if (isSecure(req)) attrs.push('Secure');
   res.setHeader('Set-Cookie', attrs.join('; '));
 }
@@ -127,7 +135,8 @@ function login(req, res, username, password) {
   const admin = q.get('SELECT * FROM admin WHERE id = 1');
   const viewer = q.get('SELECT * FROM console_viewers WHERE username=?', username);
   const account = viewer || admin;
-  const ok = account && verifyPassword(password, account.password_hash) && account.username === username;
+  const ok =
+    account && verifyPassword(password, account.password_hash) && account.username === username;
   if (!ok) {
     q.run('INSERT INTO login_attempts (ip, ts) VALUES (?, ?)', ip, t);
     logEvent('admin', '', `登录失败：${String(username).slice(0, 64)} 来自 ${ip}`);
@@ -144,12 +153,14 @@ function login(req, res, username, password) {
     viewer?.id,
   );
   setCookie(req, res, token, SESSION_TTL);
+  if (!viewer && config.gatewaySocket) maintenance.open(tokenHash(token));
   logEvent('admin', '', `${account.username} 登录 来自 ${ip}`);
   return { username: account.username, role: viewer ? 'viewer' : 'admin' };
 }
 
 function logout(req, res) {
   const token = parseCookies(req.headers.cookie)[COOKIE];
+  if (token) maintenance.lock(tokenHash(token));
   if (token) q.run('DELETE FROM sessions WHERE token_hash = ?', tokenHash(token));
   setCookie(req, res, '', 0);
 }

@@ -6,6 +6,8 @@ const { verifyPassword, currentSession } = require('./auth');
 const config = require('./config');
 const { actions, sensitive, requireKeys } = require('./gateway/operations');
 const bridge = require('./gateway/bridge');
+const maintenance = require('./maintenance');
+const enrollment = require('./enrollment');
 const pending = new Map();
 let executing = false;
 
@@ -46,6 +48,30 @@ const labels = {
   resume: '重新启用',
   forget: '删除暂停配置',
 };
+function maintenanceAction(req, res) {
+  if (!config.gatewaySocket || req.account?.role !== 'admin')
+    throw new HttpError(403, '无网关管理权限。');
+  const { token_hash: sid, username, expires_at } = req.account;
+  const unlock = req.body?.op === 'unlock';
+  exact(req.body, unlock ? ['op', 'password'] : ['op']);
+  if (unlock) {
+    confirm(req, req.body.password);
+    if (!maintenance.current(sid)) maintenance.open(sid, expires_at);
+  } else if (req.body.op === 'lock') maintenance.lock(sid);
+  else throw bad('未知操作。');
+  logEvent('gateway', username, unlock ? '确认维护授权' : '锁定维护授权');
+  res.json(maintenance.view(sid));
+}
+async function call(msg) {
+  let reply;
+  try {
+    reply = await bridge.call(config.gatewaySocket, msg);
+  } catch {
+    throw new HttpError(503, '管理通道未响应。请先刷新状态，避免重复操作。');
+  }
+  if (!reply?.result) throw new HttpError(409, reply?.error || '网关响应异常，请刷新状态。');
+  return reply.result;
+}
 async function gatewayAction(req, res) {
   if (!config.gatewaySocket || req.account?.role !== 'admin')
     throw new HttpError(403, '未启用管理通道或无操作权限。');
@@ -60,25 +86,31 @@ async function gatewayAction(req, res) {
     if (label) logEvent('gateway', actor, label + ' · ' + result);
   };
   for (const [key, entry] of pending) if (entry.until <= now()) pending.delete(key);
-  const extra = sensitive.includes(action) ? ['password'] : [];
+  const extra = sensitive.includes(action) && Object.hasOwn(body, 'password') ? ['password'] : [];
   let msg = { action };
   if (['sources', 'inspect', 'doctor', 'ovStatus'].includes(action)) exact(body, []);
   else if (action === 'permissions') {
-    exact(body, ['changes', 'target', 'password']);
+    exact(body, ['changes', 'target', ...extra]);
     msg = { action, target: body.target, changes: body.changes };
   } else if (action === 'studio') {
-    exact(body, ['studio', 'target', 'password']);
+    exact(body, ['studio', 'target', ...extra]);
     msg = { action, target: body.target, studio: body.studio };
   } else if (action === 'ovAction') {
-    exact(body, ['op', 'revision', 'data', 'password']);
-    if (!Object.hasOwn(commands, body.op)) throw bad('无效操作。');
+    exact(body, [
+      'op',
+      'revision',
+      'data',
+      ...extra,
+      ...(body.op === 'add' && Object.hasOwn(body, 'grant') ? ['grant'] : []),
+    ]);
+    if (typeof body.op !== 'string' || !Object.hasOwn(commands, body.op)) throw bad('无效操作。');
     msg = { action, op: body.op, revision: body.revision, data: body.data };
   } else if (action === 'check') {
     exact(body, ['values', 'access', 'target', 'revision']);
     if (body.revision !== revision()) throw new HttpError(409, '草案版本已更新，请刷新。');
     msg = { action, values: body.values, access: body.access, target: body.target };
   } else if (action === 'up') {
-    exact(body, ['ticket', 'password']);
+    exact(body, ['ticket', ...extra]);
     const item = pending.get(sid);
     if (!item || item.ticket !== body.ticket || item.revision !== revision())
       throw new HttpError(409, '请用当前配置重新预检。');
@@ -89,7 +121,12 @@ async function gatewayAction(req, res) {
   }
   const exclusive = sensitive.includes(action) || action === 'probe' || action === 'check';
   if (exclusive && executing) throw new HttpError(409, '网关正在处理请求，请稍后刷新。');
-  if (sensitive.includes(action)) confirm(req, body.password);
+  const auth = sensitive.includes(action) ? maintenance.authorize(req, msg, confirm) : null;
+  const ensure = () => {
+    if (currentSession(req)?.token_hash !== sid)
+      throw new HttpError(401, '会话已失效，请重新登录。');
+    if (auth && !auth.valid()) throw new HttpError(428, '维护授权已失效，请重新验证。');
+  };
   if (
     [
       'permissions',
@@ -112,31 +149,53 @@ async function gatewayAction(req, res) {
       if (['downloading', 'verifying', 'recovering'].includes(phase))
         throw new HttpError(409, '正在切换版本，暂时不能操作网关。');
     }
-    if (sensitive.includes(action)) audit('已确认');
-    let result;
-    try {
-      result = await bridge.call(config.gatewaySocket, msg);
-    } catch {
-      throw new HttpError(503, '管理通道未响应。请先刷新状态，避免重复操作。');
+    if (auth) audit(auth.method);
+    const add = action === 'ovAction' && msg.op === 'add';
+    const before = add ? await enrollment.prepare(call, msg, body.grant) : null;
+    if (exclusive) ensure();
+    const value = await call(msg);
+    if (action === 'ovAction' && msg.op === 'profile') ensure();
+    if (action === 'ovStatus') value.nextIP = enrollment.nextIP(value);
+    if (add) {
+      const created = enrollment.receipt(before, value, msg.data);
+      value.created = created;
+      if (body.grant) {
+        pending.delete(sid);
+        try {
+          ensure();
+          await call({
+            action: 'permissions',
+            target: body.grant.target,
+            changes: body.grant.changes,
+          });
+          audit('设备权限已保存');
+        } catch {
+          value.grantError = '设备已签发，权限未确认。请刷新后在设备权限中核对，不要重复添加。';
+          audit('已签发，权限未确认');
+        }
+      }
+      if (auth.grant && maintenance.current(sid) === auth.grant && !value.grantError)
+        auth.grant.downloads.add(created.id);
     }
-    if (!result?.result) throw new HttpError(409, result?.error || '网关响应异常，请刷新状态。');
     if (currentSession(req)?.token_hash !== sid)
       throw new HttpError(401, '会话已失效，请重新登录。');
+    if (auth || action === 'ovStatus') value.maintenance = maintenance.view(sid);
     if (action === 'check') {
       const ticket = randomBytes(24).toString('hex');
       const until = now() + 300;
       if (pending.size >= 100) pending.delete(pending.keys().next().value);
       pending.set(sid, { msg, ticket, until, revision: body.revision });
-      return res.json({ ...result.result, ticket, until });
+      return res.json({ ...value, ticket, until });
     }
-    audit(
-      action === 'probe' && !result.result.verified
-        ? '未通过'
-        : ['restart', 'rekey'].includes(action)
-          ? '请求已提交'
-          : '完成',
-    );
-    res.json(result.result);
+    if (!value.grantError)
+      audit(
+        action === 'probe' && !value.verified
+          ? '未通过'
+          : ['restart', 'rekey'].includes(action)
+            ? '请求已提交'
+            : '完成',
+      );
+    res.json(value);
   } catch (e) {
     audit('失败或未确认');
     throw e;
@@ -203,4 +262,4 @@ async function updateAction(req, res) {
     executing = false;
   }
 }
-module.exports = { gatewayAction, updateAction };
+module.exports = { maintenanceAction, gatewayAction, updateAction };

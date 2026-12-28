@@ -534,7 +534,7 @@ const GatewayUI = (() => {
         '<h3>3 · 确认权限</h3><p>在设备权限中选择共享网关，分别设置主网和扩展网。先授权访问一台目标设备，重拨后验证允许与拒绝。不要从远端局域网映射管理端口到公网。</p>',
     );
   }
-  async function permissionDialog(data, memberID = null) {
+  async function permissionDialog(data, memberID = null, enrollment = null) {
     if (
       data?.active?.values?.mode !== 'parallel' ||
       data.active.permissionsPending ||
@@ -545,7 +545,7 @@ const GatewayUI = (() => {
       v = c.values;
     draw('设备权限', note('正在读取成员…'));
     const mount = drawers.querySelector('.drawbody');
-    const ov = await send('ovStatus');
+    const ov = enrollment?.info || (await send('ovStatus'));
     if (!drawers.open || mount !== drawers.querySelector('.drawbody')) return;
     if (!ov.running || ov.config?.pool !== v.pool) throw Error('请核实内置 OpenVPN 服务和地址池。');
     const grants = (ip, k) =>
@@ -589,7 +589,7 @@ const GatewayUI = (() => {
         studio: structuredClone(draft?.studio ?? grants(m.ip, 'studio')),
       };
       draw(
-        '编辑设备权限',
+        enrollment ? '分配权限 · 2/3' : '编辑设备权限',
         kv([
           ['成员', m.name],
           ['固定 IP', m.ip],
@@ -629,7 +629,8 @@ const GatewayUI = (() => {
             .join('') +
           '<div role="alert" id="rights-error"></div><div class="gw-actions"><button type="button" class="btn" id="rights-back">返回列表</button><button type="submit" class="btn primary">预览变更</button></div></form>',
       );
-      $('rights-back').onclick = list;
+      $('rights-back').onclick = enrollment?.back || list;
+      if (enrollment) $('rights-back').textContent = '返回设备信息';
       for (const k of areas) {
         const sel = $('rights-form').elements.namedItem('scope-' + k),
           root = $('targets-' + k);
@@ -740,6 +741,7 @@ const GatewayUI = (() => {
             after = describe(rs);
           if (before !== after) rows.push([areaTitle[k], before, after]);
         }
+        if (enrollment) return enrollment.review(payload, rows, () => editor(m, payload));
         if (!rows.length)
           return ($('rights-error').textContent = '权限没有变化。请先修改访问范围或规则。');
         requestProof(
@@ -770,6 +772,7 @@ const GatewayUI = (() => {
         );
       };
     };
+    if (enrollment) return editor(enrollment.member);
     if (memberID) {
       const member = members.find((m) => m.id === memberID);
       if (!member) throw Error('未找到当前成员，请刷新后重试。');
@@ -891,7 +894,14 @@ const GatewayUI = (() => {
     draw(
       labels[action],
       (details || note(warnings[action])) +
-        '<form class="fields" id="gw-confirm"><label>管理员密码<input id="admin-proof" autocomplete="current-password" required type="password" maxlength="1024"></label>' +
+        '<form class="fields" id="gw-confirm">' +
+        Maintenance.field(
+          action === 'permissions'
+            ? Maintenance.scope(sendBody.changes)
+            : action === 'rekey'
+              ? 'routine'
+              : 'password',
+        ) +
         '<div role="alert" id="proof-error"></div>' +
         strip(
           (edit
@@ -910,7 +920,7 @@ const GatewayUI = (() => {
       $('edit-again').onclick = () => {
         if (!working) edit();
       };
-    else $('admin-proof').focus();
+    else $('admin-proof')?.focus();
     $('gw-confirm').onsubmit = async (e) => {
       e.preventDefault();
       if (working) return toast('正在执行上一项操作，请稍候。');
@@ -919,8 +929,7 @@ const GatewayUI = (() => {
         submit = form.querySelector('[type=submit]');
       submit.disabled = true;
       submit.textContent = '处理中…';
-      const password = $('admin-proof').value;
-      $('admin-proof').value = '';
+      const password = Maintenance.take(form);
       try {
         const result = await send(action, { ...sendBody, password });
         if (action === 'psk') {

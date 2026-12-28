@@ -1214,3 +1214,26 @@ input[type='radio'] {
     overflow-wrap: anywhere;
   }
 }
+
+#maintenance {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #525963;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#maintenance.unlocked {color:#05604d}
+#maintenance:hover {background:#f0f3f5}
+.proof-slot small {display:block;color:#59616d;line-height:1.6;margin-top:5px}
+@media(max-width:520px){
+ #maintenance {padding:0 3px;font-size:12px;min-height:40px}
+ #maintenance svg,.tools:has(#maintenance) .demo {display:none}
+}

@@ -1,4 +1,4 @@
-name: Verify and publish Relay 3.5
+name: Verify and publish Relay 3.5.1
 on:
   push:
     branches: [refactor/hybrid-vpn-console]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   integration:
-    if: github.repository == 'juryory/IPsec-panel' && (github.event.head_commit.message == 'Release Relay 3.5.0' || startsWith(github.event.head_commit.message, 'Verify Relay 3.5'))
+    if: github.repository == 'juryory/IPsec-panel' && (github.event.head_commit.message == 'Release Relay 3.5.1' || startsWith(github.event.head_commit.message, 'Verify Relay 3.5.1'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -21,13 +21,13 @@ jobs:
       - run: npm ci --ignore-scripts --replace-registry-host=always --registry=https://registry.npmjs.org
       - run: npm test
       - run: RELAY_HOST=relay.example.org docker compose --profile openvpn config --quiet
-      - name: Verify the 3.4.0 upgrade with a connected OpenVPN client
+      - name: Verify the 3.5.0 upgrade with a connected OpenVPN client
         run: |
           set -euo pipefail
-          base="$RUNNER_TEMP/relay-3.4.0"
+          base="$RUNNER_TEMP/relay-3.5.0"
           mkdir -p "$base"
-          test "$(git rev-parse 'relay-v3.4.0^{commit}')" = fb33537a742f47cdf3b301a6aea31853811fc8ef
-          git archive relay-v3.4.0 src public package.json package-lock.json docker | tar -x -C "$base"
+          test "$(git rev-parse 'relay-v3.5.0^{commit}')" = e13db1cbd7a811e1eae03e4276a2ba9594548afc
+          git archive relay-v3.5.0 src public package.json package-lock.json docker | tar -x -C "$base"
           RELAY_TEST_BASE="$base" bash scripts/test-openvpn.sh
       - run: npm run release:pack
       - uses: actions/upload-artifact@v4
@@ -36,7 +36,7 @@ jobs:
           path: relay-app.json.gz
           if-no-files-found: error
   release:
-    if: github.event.head_commit.message == 'Release Relay 3.5.0'
+    if: github.event.head_commit.message == 'Release Relay 3.5.1'
     needs: integration
     runs-on: ubuntu-24.04
     permissions:
@@ -48,12 +48,12 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create relay-v3.5.0 relay-app.json.gz --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay 3.5.0 · 控制台与权限预览" --notes "概览展示连接路径、在线会话和最近活动。支持按设备、IP 和状态筛选，提交前可逐项核对主网与扩展网授权变更。保留现有配置、证书、地址和授权，无需调整站点路由。网页会短暂断开，内置 OpenVPN 客户端可能需要重连。请在无直播和关键远程会话的维护窗口升级，完成后核对隧道和业务连通性。"
+          gh release create relay-v3.5.1 relay-app.json.gz --draft --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Relay 3.5.1 · 维护授权与设备签发" --notes "登录或解锁后可连续维护 15 分钟，支持随时锁定。添加设备、分配主网和扩展网权限、首次下载可连续完成。整网授权、已有配置下载和服务变更等敏感操作仍需单独验证。保留现有配置、证书、地址和授权，无需调整站点路由。网页会短暂断开，内置 OpenVPN 会重启，客户端可能需要手动重连。请在无直播和关键远程会话的维护窗口升级，完成后核对隧道和业务连通性。"
           expected="sha256:$(sha256sum relay-app.json.gz | cut -d' ' -f1)"
-          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '.[] | select(.tag_name == "relay-v3.5.0" and .draft) | .id' )
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '.[] | select(.tag_name == "relay-v3.5.1" and .draft) | .id' )
           actual=$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '.assets[] | select(.name == "relay-app.json.gz") | .digest')
           test "$expected" = "$actual"
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false --silent
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/relay-v3.5.0" > "$RUNNER_TEMP/release.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/relay-v3.5.1" > "$RUNNER_TEMP/release.json"
           jq -e --arg expected "$expected" '.draft == false and .prerelease == false and (.assets | any(.name=="relay-app.json.gz" and .state=="uploaded" and .digest==$expected and .size>0 and .size<=4194304))' "$RUNNER_TEMP/release.json"
           jq -r '.html_url, .assets[].digest' "$RUNNER_TEMP/release.json"

@@ -8,7 +8,6 @@ const OpenVPN = (() => {
     configure: '保存服务配置',
     start: '启动 OpenVPN',
     stop: '停用 OpenVPN',
-    add: '添加成员',
     kick: '断开会话',
     profile: '下载配置',
     revoke: '撤销证书',
@@ -18,7 +17,6 @@ const OpenVPN = (() => {
       '请按原服务器实测值填写旧池。默认推送主网路由，不接管默认上网。扩展网路由在网关管理单独授权。',
     start: '请在云安全组放行新 UDP 端口。启动后先用一台设备测试，不要同时连接新旧 VPN。',
     stop: '新成员都会断开。旧服务器、原网关及证书保留。',
-    add: '每台设备单独签发，有效期一年。固定 IP 用于授权，留空自动分配。',
     kick: '客户端可能自动重连。阻止后续连接请用撤销证书。',
     revoke: '永久撤销并删除该成员密钥，地址不再复用。若无法单独断开，将重启新 OpenVPN。',
     profile: '文件包含个人私钥，请只交给对应设备，不要通过群聊分享。',
@@ -181,7 +179,8 @@ const OpenVPN = (() => {
       }
       if (v.available && v.config && v.bound) {
         try {
-          const { active } = await request('gateway/inspect', 'POST', {});
+          const { active, target } = await request('gateway/inspect', 'POST', {});
+          v.target = target;
           if (
             active?.values?.mode === 'parallel' &&
             active.values.pool === v.config.pool &&
@@ -204,9 +203,162 @@ const OpenVPN = (() => {
         root.innerHTML = note(e.message) + actions(button('reload', '重新读取', 'refresh'));
     }
   }
-  async function run(op, id) {
+  function addFlow(v, home) {
+    if (v.nextIP === null) return draw('无法添加设备', note('地址池没有可分配的地址。已撤销的设备地址不会重复使用。'));
+    const title = home ? '添加共享网关' : '添加设备';
+    const member = { name: home ? 'shared-gateway' : '', ip: v.nextIP || '' };
+    const start = () => {
+      draw(
+        title + (v.policy ? ' · 1/3' : ' · 1/2'),
+        (home
+          ? note(
+              '请核对路由器支持 tls-crypt 和隧道源地址转换。共用此连接的设备共享权限，请隔离访客。',
+            )
+          : '') +
+          '<form class="fields" id="new-device">' +
+          field('name', '设备名称', member.name) +
+          field('ip', '固定 IP', member.ip) +
+          '<div role="alert"></div><button class="btn primary">' +
+          (v.policy ? '分配权限' : '核对设备') +
+          '</button></form>',
+      );
+      const form = $('new-device');
+      const name = form.elements.namedItem('name'),
+        ip = form.elements.ip;
+      name.maxLength = 32;
+      name.required = ip.required = true;
+      name.focus();
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        member.name = name.value.trim();
+        member.ip = ip.value.trim();
+        if (
+          !/^[\p{L}\p{N}_. -]{1,32}$/u.test(member.name) ||
+          v.members.some((m) => !m.revoked && m.name === member.name)
+        )
+          return (form.querySelector('[role=alert]').textContent =
+            '请使用未占用的名称，可含文字、数字、空格、点、短横线和下划线。');
+        if (
+          v.members.some((m) => m.ip === member.ip) ||
+          [v.policy?.access, v.policy?.studio].some((a) =>
+            a?.rules.some((r) => r.from === member.ip),
+          )
+        )
+          return (form.querySelector('[role=alert]').textContent =
+            '该地址已有签发记录或授权，请更换地址。');
+        if (!v.policy) return review(null, [], start);
+        try {
+          await GatewayUI.permissionDialog({ active: v.policy, target: v.target }, null, {
+            info: v,
+            member,
+            back: start,
+            review,
+          });
+        } catch (err) {
+          draw(title, note(err.message));
+        }
+      };
+    };
+    function review(changes, rows, back) {
+      const level = changes ? Maintenance.scope(changes) : 'routine';
+      const rights = rows.length
+        ? table(
+            ['区域', '访问范围'],
+            rows.map(([k, , r]) => [k, r]),
+          )
+        : note('仅签发连接配置，未授权访问内网。');
+      draw(
+        v.policy ? '确认签发 · 3/3' : '确认签发 · 2/2',
+        kv([
+          ['设备', member.name],
+          ['固定 IP', member.ip],
+          ['有效期', '一年'],
+        ]) +
+          rights +
+          (level === 'password' ? note('全网段授权可能包含设备管理入口，请核对访问范围。') : '') +
+          '<form class="fields" id="issue">' +
+          Maintenance.field(level) +
+          '<div role="alert"></div>' +
+          actions(
+            '<button type="button" class="btn">返回修改</button>',
+            '<button class="btn primary" type="submit">确认签发</button>',
+          ) +
+          '</form>',
+      );
+      const form = $('issue');
+      form.querySelector('button').onclick = back;
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        if (form.ariaBusy === 'true') return;
+        form.ariaBusy = 'true';
+        const busy = (x) => form.querySelectorAll('button').forEach((b) => (b.disabled = x));
+        busy(true);
+        try {
+          const r = await request('gateway/ovAction', 'POST', {
+            op: 'add',
+            revision: v.revision,
+            data: member,
+            ...(rows.length ? { grant: { target: v.target, changes } } : {}),
+            password: Maintenance.take(form),
+          });
+          void mount();
+          if (!drawers.open || form !== $('issue')) return;
+          draw(
+            r.grantError ? '权限待核对' : '设备已签发',
+            kv([
+              ['设备', member.name],
+              ['固定 IP', member.ip],
+            ]) +
+              (r.grantError
+                ? note(r.grantError)
+                : rights +
+                  note(tips.profile) +
+                  '<button id="issued-download" class="btn primary">下载配置</button><p role="alert" id="download-error"></p>'),
+          );
+          if (!r.grantError) {
+            const b = $('issued-download');
+            b.onclick = async () => {
+              if (!Maintenance.first(r.created.id)) return profileDialog(r);
+              b.disabled = true;
+              try {
+                const file = await request('gateway/ovAction', 'POST', {
+                  op: 'profile',
+                  revision: r.revision,
+                  data: { id: r.created.id },
+                });
+                if (drawers.open && b === $('issued-download')) {
+                  save('Relay-' + file.id + '.ovpn', file.profile);
+                  drawers.close();
+                  toast('已发起配置下载。');
+                }
+              } catch (err) {
+                if (!loaded) failure(err);
+                else if (b === $('issued-download')) {
+                  $('download-error').textContent = err.message;
+                  b.disabled = false;
+                  b.onclick = () => profileDialog(r);
+                }
+              }
+            };
+          }
+        } catch (err) {
+          if (!loaded) failure(err);
+          else if (form === $('issue')) {
+            form.querySelector('[role=alert]').textContent = err.message;
+            busy(false);
+            form.ariaBusy = 'false';
+          }
+        }
+      };
+    }
+    function profileDialog(r) {
+      return run('profile', r.created.id, { ...v, revision: r.revision, members: r.members });
+    }
+    start();
+  }
+  async function run(op, id, context) {
     if (!info || !snapshot?.managed || view !== 'openvpn') return;
-    const v = info;
+    const v = context || info;
     if (op === 'copy') {
       try {
         await navigator.clipboard.writeText(v.compose);
@@ -246,8 +398,7 @@ const OpenVPN = (() => {
       if (view === 'openvpn' && info === v) return GatewayUI.permissionDialog(gw, id);
       return;
     }
-    const home = op === 'home';
-    if (home) op = 'add';
+    if (op === 'home' || op === 'add') return addFlow(v, op === 'home');
 
     const member = v.members.find((m) => m.id === id);
     if (op === 'more' && member && !member.revoked) {
@@ -296,16 +447,18 @@ const OpenVPN = (() => {
           ]
             .map(([k, l]) => field(k, l, c[k]))
             .join('')
-        : op === 'add'
-          ? field('name', '设备名称', home ? 'shared-gateway' : '') + field('ip', '固定 IP（选填）')
-          : '';
+        : '';
+    const level =
+      op === 'kick'
+        ? 'session'
+        : op === 'configure'
+          ? 'routine'
+          : op === 'profile' && Maintenance.first(id)
+            ? 'first'
+            : 'password';
     draw(
-      home ? '添加共享网关' : labels[op],
-      note(
-        home
-          ? '签发独立的路由器证书，默认没有访问权限。请先核对网关是否支持 tls-crypt 和隧道源地址转换。远端共用此拨号的设备将共享这份权限，请隔离访客。'
-          : tips[op],
-      ) +
+      labels[op],
+      note(tips[op]) +
         (member
           ? kv([
               ['成员', member.name],
@@ -314,7 +467,9 @@ const OpenVPN = (() => {
           : '') +
         '<form class="grid fields" id="ov-confirm">' +
         fields +
-        '<label class="full">管理员密码<input type="password" name="password" autocomplete="current-password" required></label><div role="alert" class="full" id="ov-feedback"></div><button type="submit" class="btn primary full">' +
+        '' +
+        Maintenance.field(level) +
+        '<div role="alert" class="full" id="ov-feedback"></div><button type="submit" class="btn primary full">' +
         labels[op] +
         '</button></form>',
     );
@@ -326,7 +481,7 @@ const OpenVPN = (() => {
       const { password, ...data } = Object.fromEntries(new FormData(form));
       if (op === 'configure') data.port = Number(data.port);
       if (id) data.id = id;
-      form.elements.password.value = '';
+      Maintenance.take(form);
       try {
         const result = await request('gateway/ovAction', 'POST', {
           op,

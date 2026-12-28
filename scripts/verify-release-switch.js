@@ -44,11 +44,24 @@ if (action === 'start') {
   assert.ok(files['public/relay/workspace.css']);
   // A console-only upgrade must leave the traffic-handling code untouched.
   const oldFiles = original.unpack(original.pack(), old);
+  const webChanges = new Set([
+    'src/auth.js',
+    'src/maintenance.js',
+    'src/enrollment.js',
+    'src/gateway-api.js',
+    'src/relay-api.js',
+    'src/ov/compose.json',
+  ]);
+  for (const file of [...webChanges, 'public/relay/maintenance.js']) assert.ok(files[file], file);
+  assert.equal(
+    files['src/ov/compose.json'],
+    oldFiles['src/ov/compose.json'].replace('relay-v' + old.version, 'relay-v' + active.version),
+  );
   const dataPlane = (entries) =>
     Object.fromEntries(
       Object.entries(entries).filter(
         ([name]) =>
-          (name.startsWith('src/') && name !== 'src/ov/compose.json') ||
+          (name.startsWith('src/') && !webChanges.has(name)) ||
           name === 'public/relay/hybrid.js',
       ),
     );
