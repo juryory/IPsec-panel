@@ -103,10 +103,10 @@ if [[ -n ${RELAY_TEST_BASE:-} ]]; then
   next=$(node scripts/verify-release-switch.js "$stage" upgrade)
   # Wait for the new worker first so stale status from the old process cannot pass.
   for i in {1..30}; do
-    if docker top "$server" -eo args | grep -F "/releases/$next/src/ov/service.js"; then break; fi
+    if docker top "$server" -eo pid,args -ww | grep -F "/releases/$next/src/ov/service.js"; then break; fi
     sleep 1
   done
-  docker top "$server" -eo args | grep -F "/releases/$next/src/ov/service.js"
+  docker top "$server" -eo pid,args -ww | grep -F "/releases/$next/src/ov/service.js"
   for i in {1..100}; do
     if [[ $(rpc status 0 2>/dev/null || true) == online ]]; then break; fi
     sleep 1
